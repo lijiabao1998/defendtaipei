@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { makeMesh, type ArmorKind } from './armor';
 import { AV_LOADOUT, avState, type AvState } from './avgun';
 import { makeHeli, spinRotor, HELI_NAME } from './heli';
+import { attachGlbReplacement } from './glbCache';
 type V2 = [number, number];
 export type DKind =
   | 'scooter'
@@ -451,6 +452,11 @@ export function scooterModel(kind: DKind, r: () => number) {
     g.add(bx);
   }
   for (const z of [-0.45, 0.55]) wheels.push(cyl(g, 0.2, 0.1, dark, 0, 0.2, z));
+  if (kind === 'scooter' || kind === 'escooter' || kind === 'delivery') {
+    const keep = kind === 'delivery' ? g.children[g.children.length - 3] : null;
+    const hide = g.children.filter((c) => c !== keep);
+    attachGlbReplacement(g, '/models/colab_hq/civ_scooter.glb', { hideOnLoad: hide, yaw: 0 });
+  }
   return { g, wheels };
 }
 function motoModel(r: () => number) {
@@ -607,6 +613,7 @@ export function carModel(kind: DKind, r: () => number) {
   for (const x of [-W / 2 + 0.05, W / 2 - 0.05])
     for (const z of [-L / 2 + Math.max(0.6, L * 0.17), L / 2 - Math.max(0.55, L * 0.17)])
       wheels.push(cyl(g, wr, 0.22, dark, x, wr, z));
+  // civ_city_bus.glb has malformed cutaway roof + elongated front wedge; keep detailed procedural Wanhua Transit bus.
   return { g, wheels };
 }
 export type DriveDeps = {

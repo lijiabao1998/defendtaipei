@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { tr, getLanguage } from '../i18n';
+import { attachGlbReplacement } from './glbCache';
 
 type V2 = [number, number];
 type G = THREE.BufferGeometry;
@@ -161,6 +162,16 @@ export function makeHeli(kind: HeliKind): HeliModel {
   }
   g.add(gun);
   g.rotation.order = 'YXZ';
+  const glbUrl = kind === 'z10' ? '/models/colab_hq/air_z10.glb' : '/models/colab_hq/air_uh60.glb';
+  const glbScale = kind === 'z10' ? 0.78 : 0.75;
+  const glbYOffset = kind === 'z10' ? 2.08 : 2.1;
+  attachGlbReplacement(g, glbUrl, {
+    hideOnLoad: [m, spin, tail],
+    yaw: 0,
+    scale: glbScale,
+    yOffset: glbYOffset,
+    noOcc: true,
+  });
   return { g, spin, blur, tail, gun };
 }
 /** spin the blades; rate 0..1 */

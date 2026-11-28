@@ -3,6 +3,7 @@ import { tr } from '../i18n';
 // Small arms cannot hurt them; hit(x,z,dmg,antiArmor) is the hook for FPV drones / AT weapons.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { attachGlbReplacement } from './glbCache';
 type V2 = [number, number];
 type G = THREE.BufferGeometry;
 export type ArmorKind = 'zbd05' | 'ztd05' | 'zbl08' | 'mengshi';
@@ -181,6 +182,15 @@ export function makeMesh(kind: ArmorKind) {
     pl.rotation.y = s > 0 ? 0 : Math.PI;
     g.add(pl);
   }
+  const glbUrl =
+    kind === 'zbd05' || kind === 'ztd05'
+      ? '/models/colab_hq/veh_zbd05.glb'
+      : kind === 'zbl08'
+        ? '/models/colab_hq/veh_zbl08.glb'
+        : '/models/colab_hq/veh_mengshi.glb';
+  const glbScale =
+    kind === 'zbl08' ? 0.72 : kind === 'mengshi' ? 0.78 : 0.85;
+  attachGlbReplacement(g, glbUrl, { hideOnLoad: [hull, dk, tm], yaw: Math.PI / 2, scale: glbScale, noOcc: true });
   return { g, tur, mats: [mat, dmat] };
 }
 const burnt = new THREE.MeshStandardMaterial({ color: 0x1b1a18, roughness: 1, metalness: 0.2 }),
