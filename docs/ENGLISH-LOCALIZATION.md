@@ -10,10 +10,9 @@ Translated surfaces include title/help/settings, HUD and interaction prompts, in
 
 Save IDs, item attributes, story keys, container keys, street geometry and inventory/RNG behavior are unchanged. Legacy survivor identities are localized for display by stable ID without rewriting saved data. Original street signs, world textures, geographic source names and historical saved radio/event text retain their original language. Server-originated experimental multiplayer messages may also retain their original text; this change does not implement multiplayer.
 
-## Verification and release boundary
+## Verification
 
-Local checks: TypeScript, `node scripts/checks/i18n.mjs`, `node scripts/checks/modules.mjs`, production build, formatting and diff checks. The module suite includes an existing navigation partial-undo blocker reproduction; localization does not fix or claim to fix it.
-
-Browser visual verification is **blocked**, not passed: Chrome exits before opening a page with `socket() failed: Operation not permitted (1)` in process singleton initialization. No screenshots have been accepted and mobile rendering is not yet visually verified.
-
-These verification notes describe local checks before submission. CI, merge, deployment and visual acceptance must be verified separately; passing the local checks alone does not establish any of them. Existing work in the original checkout remains separate and untouched.
+- Contracts: `node scripts/checks/i18n.mjs` (also run by CI on every pull request, next to TypeScript, formatting, `node scripts/checks/modules.mjs` and the production build).
+- Browser: `node scripts/checks/english-browser.mjs` switches to English and checks the title screen, character selection, settings and key bindings, the in-game HUD (no Chinese left in it), the pause menu, and that touch-control labels fit their buttons, on desktop (1280×800) and on an emulated phone (390×844; Chromium touch emulation, not a real phone or Safari). It runs in CI as "Browser – English language and mobile layout" on every pull request; the `help-loot-layout.mjs` CI jobs also run in both languages on desktop and mobile.
+- PR #14 was merged after that browser job passed in CI. The author's own sandbox could not start Chromium at the time, so the first browser verification came from CI, not from a local run.
+- The module suite still includes an existing navigation partial-undo blocker reproduction; localization does not fix or claim to fix it.
