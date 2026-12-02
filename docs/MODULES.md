@@ -24,6 +24,7 @@
 | `src/core/chunk.ts` | v24.6 把大塊靜態合併網格／實例切成小塊，讓畫面外的部分被剔除 |
 | `src/story/events/act2.ts`、`act3.ts`、`timeline.ts` | v24.42.1 劇情第二幕「警報」、第三幕「圍城」：淪陷時間線（原本寫在 `main.ts`），效果經 `core/bus.ts` 送出 |
 | `src/core/collision.ts` | v24.42.2 碰撞網格（原本寫在 `main.ts`）：所有牆／掩體線段、8 m 分格、加入與移除、附近線段、視線、子彈對掩體高度的射線 |
+| `src/map/skyline.ts`、`tiles/height.ts`、`storey.ts` | v24.43 無人機遠景：飛行時以 256 m 圖塊載入霧裡的建築量體（`tiles/manager.ts` 第一次接進遊戲；沒有碰撞、不能互動），降落就卸載；`storey.ts` 是樓層高度，近景和遠景共用 |
 
 ## 備註
 

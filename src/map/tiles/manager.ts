@@ -1,12 +1,13 @@
-// Tile manager: keeps tiles around the player loaded at the right LOD, unloads the rest.
-// Off by default (?maptiles=1). Renderer-agnostic: the caller supplies load/unload hooks. The only import outside
-// src/map/ is core/bus.ts (emit tileLoaded/tileUnloaded). Nothing in the game calls it yet, so default behaviour is unchanged.
+// Tile manager: keeps tiles around a point loaded at the right LOD, unloads the rest.
+// Renderer-agnostic: the caller supplies load/unload hooks. The only import outside src/map/ is core/bus.ts
+// (emit tileLoaded/tileUnloaded). v24.43 the FPV skyline (map/skyline.ts) uses it while a drone flies; `?maptiles=0`
+// turns that off.
 import { TILE, keyOf, parseKey, tileDist, tileOf, type TileKey } from './grid';
 import { emit } from '../../core/bus';
 import { LOD_DROP, LOD_HYST, lodFor, type Lod } from './lod';
 
 export const MAP_TILES_ON =
-  typeof location !== 'undefined' && new URLSearchParams(location.search).get('maptiles') === '1';
+  typeof location === 'undefined' || new URLSearchParams(location.search).get('maptiles') !== '0';
 
 export interface TileHooks<T> {
   /** build/load tile content at a LOD; may be async (fetch a baked tile file) */
@@ -28,12 +29,22 @@ export class TileManager<T> {
   /** max load starts per update, to spread work across frames */
   budget = 4;
   private gen = 0;
-  constructor(public hooks: TileHooks<T>) {}
+  /** tiles further than this (m) are not loaded; default LOD_DROP */
+  readonly dropDist: number;
+  /** one LOD ('mid') for every tile in range: a tile is never rebuilt for crossing a LOD distance */
+  readonly single: boolean;
+  constructor(
+    public hooks: TileHooks<T>,
+    opts: { drop?: number; single?: boolean } = {},
+  ) {
+    this.dropDist = opts.drop ?? LOD_DROP;
+    this.single = !!opts.single;
+  }
 
   /** call each frame (or every few) with the player position */
   update(x: number, z: number) {
     const [cx, cz] = tileOf(x, z);
-    const r = Math.ceil((LOD_DROP + LOD_HYST) / TILE);
+    const r = Math.ceil((this.dropDist + LOD_HYST) / TILE);
     const want: { tx: number; tz: number; lod: Lod; d: number }[] = [];
     const seen = new Set<TileKey>();
     for (let tz = cz - r; tz <= cz + r; tz++)
@@ -41,8 +52,9 @@ export class TileManager<T> {
         if (this.hooks.has && !this.hooks.has(tx, tz)) continue;
         const k = keyOf(tx, tz);
         const d = tileDist(tx, tz, x, z);
-        const lod = lodFor(d, this.tiles.get(k)?.lod);
-        if (!lod) continue;
+        const l = lodFor(d, this.tiles.get(k)?.lod, this.dropDist);
+        if (!l) continue;
+        const lod: Lod = this.single ? 'mid' : l;
         seen.add(k);
         want.push({ tx, tz, lod, d });
       }
@@ -95,6 +107,13 @@ export class TileManager<T> {
     if (!e.shown) return; // never reported loaded → no tileUnloaded
     this.hooks.onUnloaded?.(tx, tz);
     emit('tileUnloaded', { tx, tz });
+  }
+
+  /** unload one tile now (a load in flight is discarded when it lands); the next update loads it again if wanted */
+  reload(tx: number, tz: number) {
+    const k = keyOf(tx, tz);
+    const e = this.tiles.get(k);
+    if (e) this.drop(k, tx, tz, e);
   }
 
   clear() {

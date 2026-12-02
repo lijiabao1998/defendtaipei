@@ -31,6 +31,48 @@ export function midBuildings(blds: { pts: V2[]; h: number }[]): THREE.BufferGeom
   return g;
 }
 
+/** v24.43 mid LOD from the real footprints: walls along every edge, a triangulated flat roof, one colour per building
+ *  (0xRRGGBB). Non-indexed, so every wall and the roof get flat normals. Footprints that cannot be triangulated keep
+ *  their walls. */
+export function midFootprints(blds: { pts: V2[]; h: number; c: number }[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const c = new THREE.Color();
+  for (const b of blds) {
+    const n = b.pts.length;
+    if (n < 3) continue;
+    c.setHex(b.c);
+    const before = pos.length;
+    // walls: wind them so the outside faces out, whichever way the footprint is drawn
+    let A = 0;
+    for (let i = 0; i < n; i++) A += b.pts[i][0] * b.pts[(i + 1) % n][1] - b.pts[(i + 1) % n][0] * b.pts[i][1];
+    const ccw = A > 0;
+    for (let i = 0; i < n; i++) {
+      const [ax, az] = b.pts[i];
+      const [bx, bz] = b.pts[(i + 1) % n];
+      const p = ccw ? [bx, bz, ax, az] : [ax, az, bx, bz];
+      pos.push(p[0], 0, p[1], p[2], 0, p[3], p[2], b.h, p[3], p[0], 0, p[1], p[2], b.h, p[3], p[0], b.h, p[1]);
+    }
+    const tris = THREE.ShapeUtils.triangulateShape(
+      b.pts.map(([x, z]) => new THREE.Vector2(x, z)),
+      [],
+    );
+    for (const t of tris) {
+      // the triangulator picks its own winding, so turn each roof triangle to face up (normal y > 0)
+      const [p0, p1, p2] = t.map(i => b.pts[i]);
+      const up = (p1[1] - p0[1]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[1] - p0[1]) > 0;
+      for (const q of up ? [p0, p1, p2] : [p0, p2, p1]) pos.push(q[0], b.h, q[1]);
+    }
+    for (let i = before; i < pos.length; i += 3) col.push(c.r, c.g, c.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+
 /** far LOD: (n+1)² vertex terrain grid over one tile, heights from a sampler (flat by default) */
 export function farTerrain(
   x0: number,
