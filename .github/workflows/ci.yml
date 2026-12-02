@@ -112,3 +112,16 @@ jobs:
           name: help-loot-${{ matrix.device }}-${{ matrix.lang }}
           path: shots/
           retention-days: 7
+
+  ci-ok:
+    # One stable check for branch protection: require only "CI ok". It passes only when every job above passed,
+    # so adding, renaming or removing browser checks never leaves a required check that no longer exists.
+    name: CI ok
+    if: always()
+    needs: [checks, browser, help-layout]
+    runs-on: ubuntu-latest
+    steps:
+      - name: A CI job failed, was cancelled or was skipped
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - run: echo "Every CI job passed"
