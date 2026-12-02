@@ -165,7 +165,7 @@ import {
 } from '../ui/menu';
 import { VERSION } from './version';
 import { emit, on } from './bus';
-import { createStoryRunner } from '../story';
+import { createStoryRunner, playStoryEffects, STORY_TIMELINE, POWER_OFF, WATER_OFF, EV0, EV1 } from '../story';
 import { MPQ, MP_ON, MATES_ON } from '../debug/flags';
 import { PRO_NEWS } from '../story/broadcasts/prologue';
 
@@ -9945,10 +9945,14 @@ function reclaimDawn() {
 // ---------- save (localStorage I/O lives in systems/save.ts; keys and JSON stay defendtaipei-save-v1 + dt.tiles) ----------
 // ---------- story: utilities timeline (有電有水 → 斷電 → 斷水) ----------
 const UT = { power: true, water: true, ev: {} as Record<string, 1> };
-const POWER_OFF = 2 * 1440 + 19 * 60,
-  WATER_OFF = 4 * 1440 + 7 * 60; // 第3天 19:00 斷電・第5天 07:00 斷水
-const EV0 = 6 * 1440 + 6 * 60,
-  EV1 = 7 * 1440 + 18 * 60;
+// v24.42.1 the timeline (times in src/story/events/timeline.ts, events in act2.ts / act3.ts) plays its effects
+// through the bus; they are applied here, synchronously, as the old inline fx did
+on('utility', e => {
+  if (e.utility === 'power') UT.power = false;
+  else UT.water = false;
+});
+on('airdrop', () => airdrop());
+on('slowdown', e => slowDown(e.reason));
 let evac: ReturnType<typeof buildEvacZone> | null = null;
 const evacOpen = () => !UT.ev.ex && gameMin >= EV0 && gameMin < EV1;
 function doEvac(mode: 'heli' | 'boat' = 'heli') {
@@ -9999,160 +10003,6 @@ function doEvac(mode: 'heli' | 'boat' = 'heli') {
     };
   });
 }
-const STORY: { t: number; id: string; who: string; msg: string; fx?: () => void }[] = [
-  {
-    t: 8 * 60 + 5,
-    id: 'a',
-    who: tr('📱 國家級警報', '📱 National emergency alert'),
-    msg: tr(
-      '萬華、中正一帶實施戒嚴，民眾非必要請勿外出。夜間 20:00 後宵禁。',
-      'Martial law is in effect in Wanhua and Zhongzheng. Avoid nonessential travel. Curfew begins at 20:00.',
-    ),
-  },
-  {
-    t: 12 * 60,
-    id: 'b',
-    who: tr('📻 北廣 AM765（北都廣播電台）', '📻 Beiguang AM765 (Beidu Radio)'),
-    msg: tr(
-      '…佔領當局宣稱「水電維持正常供應」，但多處變電所已遭接管…',
-      '...Occupation authorities claim water and power supplies remain normal, but several substations have been seized...',
-    ),
-  },
-  {
-    t: 1440 + 9 * 60,
-    id: 'c',
-    who: tr('💬 里長通訊群組', '💬 Neighborhood chief group chat'),
-    msg: tr(
-      '各位鄰居：聽說電力公司員工被帶走了，大家趕快把水桶裝滿、手機充飽電！',
-      'Neighbors: we heard the power company staff were taken away. Fill your buckets and charge your phones now!',
-    ),
-  },
-  {
-    t: 2 * 1440 + 14 * 60,
-    id: 'd',
-    who: tr('📱 電力公司簡訊', '📱 Power company text'),
-    msg: tr(
-      '【停電通知】因「軍事管制」，萬華區即日起停止供電，復電時間未定。',
-      '[Power outage notice] Due to military control, power to Wanhua is suspended immediately. Restoration time unknown.',
-    ),
-  },
-  {
-    t: POWER_OFF,
-    id: 'P',
-    who: tr('⚡ 斷電', '⚡ Blackout'),
-    msg: tr(
-      '整條街一瞬間暗了下來。冰箱停了，裡面的食物撐不了多久。',
-      'The whole street goes dark at once. The fridge stops. The food inside will not last long.',
-    ),
-    fx: () => {
-      UT.power = false;
-    },
-  },
-  {
-    t: 3 * 1440 + 10 * 60,
-    id: 'e',
-    who: tr('📻 收音機（電池）', '📻 Radio (battery powered)'),
-    msg: tr(
-      '…自來水事業處人員已撤離，加壓站停擺，高樓層將最先停水…',
-      '...Water department staff have evacuated. Pumping stations are down. Upper floors will lose water first...',
-    ),
-  },
-  {
-    t: 1440 + 7 * 60,
-    id: 'r1',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '…這裡是自由之聲。國軍與志願者仍在新店溪南岸堅守，請萬華的鄉親保持冷靜、儲水、避開大馬路…',
-      '...This is Voice of Freedom. ROC troops and volunteers are still holding the south bank of the Xindian River. People of Wanhua, stay calm, store water and avoid main roads...',
-    ),
-  },
-  {
-    t: 2 * 1440 + 21 * 60,
-    id: 'r2',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '…停電了？別慌。收音機用電池還能撐。宵禁時佔領軍會帶手電筒巡邏，看到光束就躲進騎樓…',
-      '...No power? Stay calm. A battery-powered radio still works. Occupation troops patrol with flashlights during curfew. If you see a beam, duck under an arcade...',
-    ),
-  },
-  {
-    t: 3 * 1440 + 13 * 60,
-    id: 'r3',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '…注意！今天 15:00 前後會有一批物資空投到萬華，紅色煙霧就是信號。佔領軍也會去搶，動作要快！',
-      '...Attention! Supplies will be airdropped into Wanhua around 15:00 today. Look for red smoke. Occupation troops will try to seize them too. Move fast!',
-    ),
-  },
-  {
-    t: 3 * 1440 + 15 * 60,
-    id: 'AD',
-    who: tr('🪂 空投', '🪂 Airdrop'),
-    msg: tr(
-      '遠處升起一道紅色煙霧——物資箱落地了！佔領軍的巡邏隊正往那邊移動。',
-      'Red smoke rises in the distance. The supply crate has landed! Occupation patrols are heading toward it.',
-    ),
-    fx: () => airdrop(),
-  },
-  {
-    t: 4 * 1440 + 20 * 60,
-    id: 'r4',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '…停水第一天。把水桶、臉盆放到頂樓或戶外，下雨就能接水。雨水記得煮過再喝…',
-      '...First day without running water. Put buckets and basins on rooftops or outside to catch rain. Remember to boil rainwater before drinking...',
-    ),
-  },
-  {
-    t: 6 * 1440 + 12 * 60,
-    id: 'r5',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '…西門町一帶已有三個街區被奪回！每一區的勝利，都讓他們更害怕…',
-      '...Three districts around Ximending have been reclaimed! Every victory makes them more afraid...',
-    ),
-  },
-  {
-    t: 5 * 1440 + 20 * 60,
-    id: 'e0',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '…有消息說，盟軍正在河濱準備一條撤離通道。明早請守在收音機旁…',
-      '...Reports say allied forces are preparing an evacuation route by the river. Stay by your radio tomorrow morning...',
-    ),
-  },
-  {
-    t: EV0,
-    id: 'e1',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '撤離窗口開啟！西側河濱撤離區（綠色 H、紅色信號彈）將有直升機接應，時限至第 8 天 18:00。想留下來奪回家園的人，我們也與你同在。',
-      'The evacuation window is open! Helicopters will pick you up at the western riverside extraction zone, marked by a green H and red flare. Open until Day 8, 18:00. To those staying to reclaim their homes: we stand with you too.',
-    ),
-    fx: () => slowDown(tr('撤離廣播', 'Evacuation broadcast')),
-  },
-  {
-    t: EV1,
-    id: 'e2',
-    who: tr('📻 地下電台「自由之聲」', '📻 Underground radio: Voice of Freedom'),
-    msg: tr(
-      '撤離窗口已關閉。留下來的人——台北靠你們奪回。',
-      'The evacuation window has closed. To everyone still here: reclaiming Taipei is in your hands.',
-    ),
-  },
-  {
-    t: WATER_OFF,
-    id: 'W',
-    who: tr('🚱 停水', '🚱 Water supply cut'),
-    msg: tr(
-      '水龍頭只流出幾滴黃水就停了。從現在起，每一瓶水都很珍貴。',
-      'A few drops of yellow water trickle from the tap, then nothing. From now on, every bottle matters.',
-    ),
-    fx: () => {
-      UT.water = false;
-    },
-  },
-];
 // v23.1 radio log (saved) — every 📻 broadcast with its in-game time
 let radioLog: [m: number, who: string, msg: string][] = [];
 function radioLogHtml() {
@@ -10214,11 +10064,12 @@ if (STORY_DEBUG)
 let spoilT = 0;
 const PERISH = ['bento', 'rice', 'oden', 'soymilk', 'milktea', 'danbing', 'chicken', 'sausage', 'egg'];
 function updateStory(gm: number) {
-  for (const e of STORY)
-    if (gameMin >= e.t && !UT.ev[e.id]) {
+  // v24.42.1 the timeline is story data (acts 2 and 3, src/story/events); effects come back through the bus
+  for (const e of STORY_TIMELINE)
+    if (gameMin >= e.at && !UT.ev[e.id]) {
       UT.ev[e.id] = 1;
-      e.fx?.();
-      if (gameMin - e.t < 120) phone(e.who, e.msg);
+      playStoryEffects(e);
+      if (gameMin - e.at < 120) phone(e.who, e.text);
     }
   if (gameMin >= POWER_OFF) UT.power = false;
   if (gameMin >= WATER_OFF) UT.water = false;

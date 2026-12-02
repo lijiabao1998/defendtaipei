@@ -1,7 +1,18 @@
 // Manual check: npx tsx src/story/index.check.ts  (not bundled; nothing imports it)
 // A test-level alert.issue emits alert kind 'test' (short test tone), not the full siren.
 import { on } from '../core/bus';
-import { ALL_CLEAR_ID, createStoryRunner, loadStory, runStoryEvent } from './index';
+import {
+  ALL_CLEAR_ID,
+  createStoryRunner,
+  loadStory,
+  playStoryEffects,
+  runStoryEvent,
+  STORY_TIMELINE,
+  POWER_OFF,
+  WATER_OFF,
+  EV0,
+  EV1,
+} from './index';
 
 let fails = 0;
 const ok = (c: boolean, m: string) => (console.log(c ? '  ok  ' : '  FAIL', m), c || fails++);
@@ -49,6 +60,55 @@ ok(
 );
 ok(!fresh.runStoryEvent('not-an-event'), 'unknown event cannot fire');
 stopRestored();
+
+// v24.42.1 acts 2 and 3 are the timeline the game plays. Its IDs are save keys (`ut.ev`) and its order decides what
+// plays first when several events fall due in one frame, so both are pinned to the pre-v24.42.1 timeline.
+const legacy: [string, number][] = [
+  ['a', 485],
+  ['b', 720],
+  ['c', 1980],
+  ['d', 3720],
+  ['P', 4020],
+  ['e', 4920],
+  ['r1', 1860],
+  ['r2', 4140],
+  ['r3', 5100],
+  ['AD', 5220],
+  ['r4', 6960],
+  ['r5', 9360],
+  ['e0', 8400],
+  ['e1', 9000],
+  ['e2', 11160],
+  ['W', 6180],
+];
+ok(
+  JSON.stringify(STORY_TIMELINE.map(e => [e.id, e.at])) === JSON.stringify(legacy),
+  'timeline keeps its save IDs, times and order',
+);
+ok(
+  POWER_OFF === 4020 && WATER_OFF === 6180 && EV0 === 9000 && EV1 === 11160,
+  'blackout, water cut and evacuation window times',
+);
+ok(
+  STORY_TIMELINE.every(e => (e.act === 2 || e.act === 3) && e.who && e.text),
+  'every timeline event is in act 2 or 3 and has a sender and a message',
+);
+const acts = loadStory().events.reduce((n, e) => ((n[e.act] = (n[e.act] || 0) + 1), n), {} as Record<number, number>);
+ok(acts[2] > 0 && acts[3] > 0, `acts 2 and 3 have events (${JSON.stringify(acts)})`);
+const seen: string[] = [];
+const stops = [
+  on('utility', e => seen.push('utility:' + e.utility)),
+  on('airdrop', () => seen.push('airdrop')),
+  on('slowdown', e => seen.push('slowdown:' + (e.reason ? 'reason' : ''))),
+  on('alert', () => seen.push('alert')),
+  on('broadcast', () => seen.push('broadcast')),
+];
+for (const e of STORY_TIMELINE) playStoryEffects(e);
+stops.forEach(s => s());
+ok(
+  JSON.stringify(seen) === JSON.stringify(['utility:power', 'airdrop', 'slowdown:reason', 'utility:water']),
+  `timeline effects: blackout, airdrop, evacuation slow-down, water cut (${seen.join(',')})`,
+);
 
 if (fails) throw new Error(`${fails} check(s) failed`);
 export {};
