@@ -11,6 +11,12 @@ export interface GameEvents {
   tileLoaded: { tx: number; tz: number; lod: number };
   /** a map tile was unloaded */
   tileUnloaded: { tx: number; tz: number };
+  /** v24.42.1 story timeline: the occupation cuts the power or the water */
+  utility: { utility: 'power' | 'water' };
+  /** v24.42.1 story timeline: a supply crate lands near the player */
+  airdrop: undefined;
+  /** v24.42.1 story timeline: drop fast-forward / wake the player, with the reason for the log */
+  slowdown: { reason: string };
 }
 type Handler<K extends keyof GameEvents> = (e: GameEvents[K]) => void;
 const handlers: { [K in keyof GameEvents]?: Handler<K>[] } = {};

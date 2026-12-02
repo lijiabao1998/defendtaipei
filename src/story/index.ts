@@ -2,14 +2,15 @@
 // Importing this module does not start the story and does not emit.
 import { emit } from '../core/bus';
 import { AM765, AM765_STATION, type RadioScript } from './broadcasts/am765';
-import { STORY_ACTS, STORY_EVENTS } from './events/catalog';
+import { STORY_ACTS, STORY_EVENTS, STORY_TIMELINE } from './events/catalog';
 import type { StoryEmit, StoryEvent } from './events/types';
 
 export type { StoryEmit, StoryEvent } from './events/types';
 export type { RadioScript } from './broadcasts/am765';
 export { AM765_STATION } from './broadcasts/am765';
 export { ALL_CLEAR_ID } from './events/act4';
-export { STORY_ACTS };
+export { POWER_OFF, WATER_OFF, EV0, EV1 } from './events/timeline';
+export { STORY_ACTS, STORY_TIMELINE };
 
 const scripts = new Map<string, RadioScript>(AM765.map(s => [s.id, s]));
 
@@ -26,6 +27,10 @@ function assertCatalog() {
   }
   const allClear = STORY_EVENTS.find(e => e.act === 4 && e.ending && e.emits.some(s => s.type === 'alert.clear'));
   if (!allClear) throw new Error('story: act-4 all-clear ending is missing');
+  for (const ev of STORY_TIMELINE) {
+    if (!Number.isFinite(ev.at) || ev.at < 0) throw new Error(`story: timeline event ${ev.id} has no time`);
+    if (!ev.who) throw new Error(`story: timeline event ${ev.id} has no sender`);
+  }
 }
 
 let checked = false;
@@ -58,9 +63,29 @@ function dispatch(step: StoryEmit) {
     emit('alert', { kind: 'clear' });
     return;
   }
+  // v24.42.1 timeline effects; core/main.ts listens and applies them synchronously, as the old inline fx did
+  if (step.type === 'utility.off') {
+    emit('utility', { utility: step.utility });
+    return;
+  }
+  if (step.type === 'airdrop.drop') {
+    emit('airdrop');
+    return;
+  }
+  if (step.type === 'time.slow') {
+    emit('slowdown', { reason: step.reason });
+    return;
+  }
   const script = scripts.get(step.id);
   if (!script) return;
   emit('broadcast', { id: script.id, station: AM765_STATION, voice: script.voice, text: script.text });
+}
+
+/** v24.42.1 apply one event's effects through the bus. The game's timeline uses this; it keeps its own record of
+ *  what has played (the save's `ut.ev`), so nothing is tracked here. */
+export function playStoryEffects(ev: StoryEvent) {
+  checkOnce();
+  for (const step of ev.emits) dispatch(step);
 }
 
 /** Independent progress for one game. Restore only recognized IDs; never emit while restoring. */
