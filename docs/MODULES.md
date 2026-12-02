@@ -22,6 +22,8 @@
 | `src/map/wreckage.ts` | v24.5 停下來的車流：車道上的棄車、公車、路邊機車排、路障、垃圾（每 80 m 一格實例化） |
 | `src/map/blocks.ts` | v24.6 街廓內部補建：防火巷與巷子之間的公寓排（交給街區串流建造） |
 | `src/core/chunk.ts` | v24.6 把大塊靜態合併網格／實例切成小塊，讓畫面外的部分被剔除 |
+| `src/story/events/act2.ts`、`act3.ts`、`timeline.ts` | v24.42.1 劇情第二幕「警報」、第三幕「圍城」：淪陷時間線（原本寫在 `main.ts`），效果經 `core/bus.ts` 送出 |
+| `src/core/collision.ts` | v24.42.2 碰撞網格（原本寫在 `main.ts`）：所有牆／掩體線段、8 m 分格、加入與移除、附近線段、視線、子彈對掩體高度的射線 |
 
 ## 備註
 
