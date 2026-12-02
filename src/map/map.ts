@@ -26,7 +26,7 @@ export type MapDeps = {
     water: V2[][];
     park: { p: V2[] }[];
     river: number[][];
-    landmarks: { n: string; x: number; z: number }[];
+    landmarks: { kind?: string; n: string; x: number; z: number }[];
     /** v24.33 the name of each ring of the boundary */
     districts?: string[];
     /** v24.35 woodland, and airfields (lawn, paving, runway paint) */
@@ -1290,8 +1290,10 @@ export class GameMap {
         c.arc(X, Y, R, 0, 7);
         c.fill();
         if (f * z < 7) continue;
-        c.strokeText('⛩ ' + l.n, X, Y - f * 0.85);
-        c.fillText('⛩ ' + l.n, X, Y - f * 0.85);
+        // v24.44 a tower for 台北101, the gate for the rest as before
+        const t = (l.kind === 't101' ? '▲ ' : '⛩ ') + l.n;
+        c.strokeText(t, X, Y - f * 0.85);
+        c.fillText(t, X, Y - f * 0.85);
       }
     }
     // metro stations

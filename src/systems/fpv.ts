@@ -152,6 +152,8 @@ export class FPV {
   ls?: ReturnType<typeof stick>;
   rs?: ReturnType<typeof stick>;
   onEnd: (why: string) => void = () => {};
+  /** v24.44 drawn before the scene, beyond the camera's range (台北101 from anywhere in the city) */
+  pre?: (r: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera) => void;
   audio?: { ctx: AudioContext; o: OscillatorNode; g: GainNode };
   rt: THREE.WebGLRenderTarget;
   osdCv: HTMLCanvasElement;
@@ -304,7 +306,15 @@ export class FPV {
     u.uTear.value = this.tear;
     u.uShake.value = this.shake;
     r.setRenderTarget(this.rt);
-    r.render(this.d.scene, this.cam);
+    if (this.pre) {
+      const ac = r.autoClear;
+      r.autoClear = false;
+      r.clear();
+      this.pre(r, this.cam);
+      r.clearDepth();
+      r.render(this.d.scene, this.cam);
+      r.autoClear = ac;
+    } else r.render(this.d.scene, this.cam);
     r.setRenderTarget(null);
     r.render(this.quad, this.qcam);
   }

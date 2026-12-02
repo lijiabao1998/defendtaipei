@@ -8,6 +8,8 @@ export class Scope {
   yaw = 0;
   pitch = 0;
   cam = new THREE.PerspectiveCamera(7, 1, 0.3, 600);
+  /** v24.44 drawn before the scene, beyond the scope's range (台北101 from anywhere in the city) */
+  pre?: (r: THREE.WebGLRenderer, cam: THREE.PerspectiveCamera) => void;
   el: HTMLDivElement;
   note: HTMLDivElement;
   constructor() {
@@ -66,6 +68,10 @@ export class Scope {
     r.setClearColor((scene.fog as THREE.Fog | null)?.color ?? 0x9aa6b0, 1);
     r.clear(true, true);
     r.setClearColor(cc, ca);
+    if (this.pre) {
+      this.pre(r, this.cam);
+      r.clearDepth();
+    }
     r.render(scene, this.cam);
     r.setScissorTest(false);
     r.setViewport(0, 0, r.domElement.clientWidth || innerWidth, H);

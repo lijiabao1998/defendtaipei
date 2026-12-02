@@ -300,6 +300,8 @@ for (const r of allR) {
   }
 }
 out.landmarks.push({ kind: 'bopiliao', n: '剝皮寮', x: -160, z: 445 });
+// v24.44 台北101 (the tiles round it come from expand.mjs); its 信義 tower rows are added by scripts/towers.mjs
+out.landmarks.push({ kind: 't101', n: '台北101', x: 6234, z: 810 });
 out.generated = ng;
 fs.writeFileSync('/tmp/osm/district-roads.json', JSON.stringify(fullRoads));
 fs.rmSync('public/data/district', { recursive: true, force: true });
