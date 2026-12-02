@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { chunkify } from '../core/chunk';
 import { compact, freeNow } from '../core/compact';
 import { DATA_INDEX, dataHash, dataUrl } from '../core/datav';
+import { GF, FH } from './storey';
 /** v24.6 ?chunk=0 turns the tile chunking off (before / after comparisons) */
 const CHUNK = typeof location === 'undefined' || new URLSearchParams(location.search).get('chunk') !== '0';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -114,8 +115,7 @@ export type DistrictDeps = {
   onUnload?: (key: string) => void;
 };
 
-export const GF = 3.8,
-  FH = 3.2;
+export { GF, FH } from './storey';
 const RW: Record<string, number> = {
   trunk: 18,
   primary: 16,

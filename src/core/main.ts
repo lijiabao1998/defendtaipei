@@ -82,6 +82,7 @@ import * as BC from '../story/broadcasts/broadcast';
 import { Nav, smooth } from '../systems/nav';
 import { segs, grid, addSeg, removeSeg, nearSegs, los, shotRay, setCollisionNav, setSegOff, CELL } from './collision';
 import { RoadTiles } from '../map/roads';
+import { Skyline } from '../map/skyline';
 import { Traffic } from '../systems/traffic';
 import { rolePortrait } from '../ui/portrait';
 import {
@@ -11230,6 +11231,26 @@ function drawUpstairs(cull = true) {
   hemi.color.setHex(hc);
   renderer.autoClear = true;
 }
+// v24.43 from an FPV drone the city beyond the streamed districts shows through a thinner haze: map/skyline.ts draws
+// the building masses of the 256 m tiles around the drone (not the districts already drawn near the player), and the
+// fog opens to the FPV camera's range. Back on the street the skyline is dropped and the fog is the street's again.
+// ?maptiles=0 keeps the old drone view (street fog, no skyline) for comparison.
+const STREET_FOG = [60, 160] as const;
+const FPV_FOG = MOBILE ? ([120, 650] as const) : ([140, 900] as const);
+let skyline: Skyline | null = null;
+function skylineStep(dt: number) {
+  const f = scene.fog as THREE.Fog;
+  if (fpv?.active) {
+    skyline ||= new Skyline({ scene, district, base: import.meta.env.BASE_URL, inCore, drop: FPV_FOG[1] });
+    if (skyline.on) {
+      skyline.update(fpv.pos.x, fpv.pos.z, dt);
+      [f.near, f.far] = FPV_FOG;
+      return;
+    }
+  }
+  skyline?.clear();
+  [f.near, f.far] = STREET_FOG;
+}
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (cine.on) {
@@ -11245,12 +11266,14 @@ function loop() {
     return;
   }
   update(dt);
+  if (!fpv?.active && skyline) skylineStep(dt);
   // v24.23 only the street camera can hide what it does not see: the drone and the scope look further
   const two = !!up && REAL_UP && !fpv?.active;
   if (fpv?.active || scope.on) fastShowAll(scene);
   else if (!two) fastCull(scene, camera, sun.castShadow ? sun.shadow.camera : null);
   if (fpv?.active) {
     fpv.update(dt);
+    skylineStep(dt);
     if (fpv.active) fpv.render(renderer);
     else renderer.render(scene, camera);
   } else if (two) drawUpstairs(!scope.on);
@@ -12785,6 +12808,17 @@ async function boot() {
       blds: blds.length,
       fill: blds.filter(b => (b as any).fill).length,
     }),
+    // v24.43 draw calls / triangles over the next whole frame (rinfo only sees the last render: the FPV view draws the
+    // scene to a target, then puts that on screen)
+    frameInfo: () =>
+      new Promise<{ calls: number; tris: number }>(res => {
+        renderer.info.autoReset = false;
+        renderer.info.reset();
+        requestAnimationFrame(() => {
+          res({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
+          renderer.info.autoReset = true;
+        });
+      }),
     melee: () => ({ attack: playerAttack, sols, trail: swingTrail, rig: player.rig }),
     phone: (w: string, m: string) => phone(w, m),
     save: () => save(),
@@ -13139,6 +13173,13 @@ async function boot() {
     POWER_OFF,
     armor: () => armor,
     fpv: () => fpv,
+    // v24.43 FPV skyline: what it has built, and the fog now
+    skyline: () => ({
+      ...(skyline?.stats ?? {}),
+      tiles: skyline?.tiles ?? 0,
+      on: skyline?.on ?? null,
+      fog: [(scene.fog as THREE.Fog).near, (scene.fog as THREE.Fog).far],
+    }),
     recon: () => recon,
     ROC,
     roc: () => roc,

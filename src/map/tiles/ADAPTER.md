@@ -15,8 +15,13 @@ handle `ready` rejections and must not use a resource after releasing its lease.
 Loaders must clean their own partially-created resources on failure.
 
 The independent suite uses all 224 district and 206 road keys in the repository
-and validates complete source-cell coverage without new map data. No module
-imports the adapter into main. Default gameplay and `?maptiles=1` are unchanged.
+and validates complete source-cell coverage without new map data.
+
+v24.43: `map/skyline.ts` (the FPV drone skyline) uses `legacyKeys` to find the
+200m district files under each 256m cell and draws their buildings as one
+collision-free, non-interactive mesh per cell. It does not use `LegacyLeases`,
+District or RoadTiles, and leaves out source cells District has drawn or is
+loading. The near renderer below is unchanged; `?maptiles=0` turns the skyline off.
 
 ## Why this cannot yet replace the renderer
 
