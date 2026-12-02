@@ -33,12 +33,20 @@ export class TileManager<T> {
   readonly dropDist: number;
   /** one LOD ('mid') for every tile in range: a tile is never rebuilt for crossing a LOD distance */
   readonly single: boolean;
+  /** v24.43.1 a tile whose load failed (offline, a server error) is not asked for again for this long (ms). It used to be
+   *  asked for again on the very next update: with the network down, a drone in flight re-requested its tiles about 27
+   *  times a second. Same wait as the district streamer (map/district.ts, v24.37). */
+  readonly retryMs: number;
+  private retryAt = new Map<TileKey, number>();
+  private now: () => number;
   constructor(
     public hooks: TileHooks<T>,
-    opts: { drop?: number; single?: boolean } = {},
+    opts: { drop?: number; single?: boolean; retryMs?: number; now?: () => number } = {},
   ) {
     this.dropDist = opts.drop ?? LOD_DROP;
     this.single = !!opts.single;
+    this.retryMs = opts.retryMs ?? 2000;
+    this.now = opts.now ?? (() => performance.now());
   }
 
   /** call each frame (or every few) with the player position */
@@ -65,10 +73,17 @@ export class TileManager<T> {
       }
     want.sort((a, b) => a.d - b.d); // nearest first
     let n = 0;
+    const now = this.retryAt.size ? this.now() : 0;
     for (const w of want) {
       const k = keyOf(w.tx, w.tz);
       const e = this.tiles.get(k);
       if (e && e.lod === w.lod) continue;
+      // a tile that failed waits out its retry time; it does not use up this update's budget meanwhile
+      const t = e ? undefined : this.retryAt.get(k);
+      if (t !== undefined) {
+        if (t > now) continue;
+        this.retryAt.delete(k);
+      }
       if (n++ >= this.budget) break;
       this.start(k, w.tx, w.tz, w.lod, e);
     }
@@ -88,6 +103,7 @@ export class TileManager<T> {
     };
     const fail = () => {
       if (this.tiles.get(k) !== e || e.gen !== gen) return; // superseded; newer entry owns e.obj
+      this.retryAt.set(k, this.now() + this.retryMs);
       this.drop(k, tx, tz, e); // unloads the previous LOD object kept in e.obj (no leak)
     };
     let r: T | Promise<T>;
@@ -121,5 +137,6 @@ export class TileManager<T> {
       const [tx, tz] = parseKey(k);
       this.drop(k, tx, tz, e);
     }
+    this.retryAt.clear();
   }
 }
