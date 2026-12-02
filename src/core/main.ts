@@ -10856,6 +10856,7 @@ function update(dt: number) {
   updateLamps((1 - dayF) * PW, dt);
   // v24.44 台北101: lit while there is power; its aviation lights run on their own power, so they get the darkness itself
   district.t101?.tick(1 - dayF, !!PW, performance.now() / 1000, Math.floor(gameMin / 1440) + 1);
+  for (const f of district.landTicks) f(1 - dayF, !!PW, performance.now() / 1000);
   decay?.update(dt, (1 - dayF) * PW, player.pos.x, player.pos.z);
   huaxi?.update((1 - dayF) * PW);
   market?.update((1 - dayF) * PW);
@@ -11748,7 +11749,8 @@ async function boot() {
   }
   // v24.15 what can be searched in the temple: the altars are part of its model, so the crates themselves stay unseen
   for (const c of district.landConts) {
-    const ct = makeCont(c.id, c.p, 'crate', undefined, { ...c.items }, c.id.startsWith('lmk_101_'));
+    // (101's and the v24.45 landmarks' do not draw from the shared rnd(): the rest of the world stays as it was)
+    const ct = makeCont(c.id, c.p, 'crate', undefined, { ...c.items }, /^lmk_(101|sy|dome|tb)_/.test(c.id));
     ct.label = c.label;
     (ct.mesh as THREE.Object3D).visible = false;
   }

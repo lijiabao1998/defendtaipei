@@ -388,7 +388,10 @@ export class Forest {
   tints = new Map<Kind, number[]>();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
+  /** v24.45 while set, what is added is not kept (whatever drew its numbers still drew them) */
+  skip = false;
   add(k: Kind, x: number, z: number, rot: number, s = 1, lean = 0, tint = 1, y = 0) {
+    if (this.skip) return;
     this.e.set(lean, rot, lean * 0.5);
     this.q.setFromEuler(this.e);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), this.q, new THREE.Vector3(s, s, s));

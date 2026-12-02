@@ -16,6 +16,8 @@ export type WalkIn = {
   roofAt: (x: number, z: number) => boolean;
   /** v24.44 the walk-in's own outline inside the box (local coordinates): the cut only applies in it */
   inside?: (x: number, z: number) => boolean;
+  /** v24.45 the box turned: its u axis is world (U[0], U[1]) (default along x) */
+  U?: V2;
 };
 const WHITE = 0xe6decb,
   STONE = 0x8f8b82,

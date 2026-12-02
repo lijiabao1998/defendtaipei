@@ -38,7 +38,7 @@ const NL = String.fromCharCode(10);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // geometry: flat-shaded triangles with uv, collected per material
-class Buf {
+export class Buf {
   p: number[] = [];
   n: number[] = [];
   u: number[] = [];
@@ -118,7 +118,7 @@ export function sec(h: number, n = h * 0.11): V2[] {
   return out;
 }
 /** sides between plan A at y0 and plan B at y1 (same point count) */
-function sides(B: Buf, A: V2[], y0: number, Bp: V2[], y1: number, col = 0xffffff) {
+export function sides(B: Buf, A: V2[], y0: number, Bp: V2[], y1: number, col = 0xffffff) {
   const per = (S: V2[]) => {
     const s = [0];
     for (let i = 0; i < S.length; i++) {
@@ -153,7 +153,7 @@ function sides(B: Buf, A: V2[], y0: number, Bp: V2[], y1: number, col = 0xffffff
   }
 }
 /** a flat cap over plan S at height y, facing up (1) or down (-1) */
-function cap(B: Buf, S: V2[], y: number, up: 1 | -1, col = 0xffffff) {
+export function cap(B: Buf, S: V2[], y: number, up: 1 | -1, col = 0xffffff) {
   const tri = THREE.ShapeUtils.triangulateShape(
     S.map(p => new THREE.Vector2(p[0], p[1])),
     [],
@@ -169,18 +169,44 @@ function cap(B: Buf, S: V2[], y: number, up: 1 | -1, col = 0xffffff) {
     else B.tri(a, b, c, [a[0] / 8, a[2] / 8], [b[0] / 8, b[2] / 8], [c[0] / 8, c[2] / 8], n, col);
   }
 }
-const slab = (B: Buf, S: V2[], y0: number, y1: number, col = 0xffffff) => {
+/** a flat face over a ring with holes, facing up */
+export function capHoles(B: Buf, outer: V2[], holes: V2[][], y: number, col: number, us = 8) {
+  const tri = THREE.ShapeUtils.triangulateShape(
+    outer.map(p => new THREE.Vector2(p[0], p[1])),
+    holes.map(h => h.map(p => new THREE.Vector2(p[0], p[1]))),
+  );
+  const all = [...outer, ...holes.flat()];
+  for (const [i, j, k] of tri) {
+    const a = all[i],
+      b = all[j],
+      c = all[k];
+    // facing up: (b - a) × (c - a) has a positive y
+    const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) > 0;
+    const [p, q] = up ? [b, c] : [c, b];
+    B.tri(
+      [a[0], y, a[1]],
+      [p[0], y, p[1]],
+      [q[0], y, q[1]],
+      [a[0] / us, a[1] / us],
+      [p[0] / us, p[1] / us],
+      [q[0] / us, q[1] / us],
+      [0, 1, 0],
+      col,
+    );
+  }
+}
+export const slab = (B: Buf, S: V2[], y0: number, y1: number, col = 0xffffff) => {
   sides(B, S, y0, S, y1, col);
   cap(B, S, y1, 1, col);
   cap(B, S, y0, -1, col);
 };
 const frustum = (B: Buf, h0: number, y0: number, h1: number, y1: number) => sides(B, sec(h0), y0, sec(h1), y1);
 /** a round section (n sides) */
-const ring = (r: number, n = 16): V2[] =>
+export const ring = (r: number, n = 16): V2[] =>
   Array.from({ length: n }, (_, i) => [Math.cos((i / n) * 2 * Math.PI) * r, Math.sin((i / n) * 2 * Math.PI) * r] as V2);
 
 /** outward unit normals of a ring's edges, whichever way it winds */
-function edgeNormals(P: V2[]): V2[] {
+export function edgeNormals(P: V2[]): V2[] {
   let A = 0;
   for (let i = 0; i < P.length; i++) {
     const a = P[i],
@@ -214,7 +240,7 @@ export function outset(P: V2[], d: number): V2[] {
   });
 }
 /** upright walls round a ring from y0 to y1, the texture repeating every su metres along it and sv up */
-function prism(B: Buf, P: V2[], y0: number, y1: number, col = 0xffffff, su = PANEL_U, sv = PANEL_V) {
+export function prism(B: Buf, P: V2[], y0: number, y1: number, col = 0xffffff, su = PANEL_U, sv = PANEL_V) {
   const N = edgeNormals(P);
   let s = 0;
   for (let i = 0; i < P.length; i++) {
@@ -294,7 +320,7 @@ function onFace(g: Geo, k: number, y: number, off: number) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // textures
-function canvasTex(w: number, h: number, f: (c: CanvasRenderingContext2D) => void) {
+export function canvasTex(w: number, h: number, f: (c: CanvasRenderingContext2D) => void) {
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
