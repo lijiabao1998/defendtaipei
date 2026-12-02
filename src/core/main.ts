@@ -1263,6 +1263,8 @@ async function launchFPV() {
       explode: blast,
       log,
     });
+  if (district.t101 && !fpv.pre)
+    fpv.pre = (r, cam) => district.t101!.drawFar(r, cam, (scene.fog as THREE.Fog).color, WX.amt);
   if (!MOBILE) renderer.domElement.requestPointerLock?.();
   fpv.launch(why => {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -2377,7 +2379,7 @@ function setupArmor(c: V2) {
   }
   (UT as any).armorN = armor.list.length;
 }
-function makeCont(id: string, p: V2, type: string, b?: Bld, preset?: Record<string, number>) {
+function makeCont(id: string, p: V2, type: string, b?: Bld, preset?: Record<string, number>, keepRnd = false) {
   const items: Record<string, number> = preset || {};
   if (!preset) {
     const table = LOOT[type];
@@ -2411,7 +2413,8 @@ function makeCont(id: string, p: V2, type: string, b?: Bld, preset?: Record<stri
     contMat[kind],
   );
   m.position.set(p[0], m.geometry.parameters.height / 2, p[1]);
-  m.rotation.y = rnd() * Math.PI;
+  // v24.44 (keepRnd) a container added since does not draw from rnd(): the stream is shared with what is set up after it
+  m.rotation.y = keepRnd ? 0 : rnd() * Math.PI;
   m.castShadow = true;
   m.receiveShadow = true;
   (b ? b.group : scene).add(m);
@@ -10851,6 +10854,8 @@ function update(dt: number) {
     setPower(!!PW);
   }
   updateLamps((1 - dayF) * PW, dt);
+  // v24.44 台北101: lit while there is power; its aviation lights run on their own power, so they get the darkness itself
+  district.t101?.tick(1 - dayF, !!PW, performance.now() / 1000, Math.floor(gameMin / 1440) + 1);
   decay?.update(dt, (1 - dayF) * PW, player.pos.x, player.pos.z);
   huaxi?.update((1 - dayF) * PW);
   market?.update((1 - dayF) * PW);
@@ -11274,13 +11279,17 @@ function loop() {
   if (fpv?.active) {
     fpv.update(dt);
     skylineStep(dt);
+    district.t101?.farMode(fpv.active);
     if (fpv.active) fpv.render(renderer);
     else renderer.render(scene, camera);
+    district.t101?.farMode(false);
   } else if (two) drawUpstairs(!scope.on);
   else renderer.render(scene, camera);
   if (scope.on) {
     scope.place(realX(), eyeY(), realZ());
+    district.t101?.farMode(true);
     scope.render(renderer, scene);
+    district.t101?.farMode(false);
   }
   requestAnimationFrame(loop);
 }
@@ -11739,9 +11748,14 @@ async function boot() {
   }
   // v24.15 what can be searched in the temple: the altars are part of its model, so the crates themselves stay unseen
   for (const c of district.landConts) {
-    const ct = makeCont(c.id, c.p, 'crate', undefined, { ...c.items });
+    const ct = makeCont(c.id, c.p, 'crate', undefined, { ...c.items }, c.id.startsWith('lmk_101_'));
     ct.label = c.label;
     (ct.mesh as THREE.Object3D).visible = false;
+  }
+  // v24.44 台北101 is seen beyond the fog from a drone or through a scope (map/t101.ts)
+  if (district.t101) {
+    district.t101.setLights({ sun, hemi });
+    scope.pre = (r, cam) => district.t101!.drawFar(r, cam, (scene.fog as THREE.Fog).color, WX.amt);
   }
   setupRemnants(start!.c as V2);
   setupJapan(start!.c as V2);
@@ -13096,6 +13110,8 @@ async function boot() {
     }),
     start: () => start!.c,
     scene,
+    // v24.44 test shots from a free camera (the 101 checks)
+    renderer,
     gm: () => gameMin,
     roadDist,
     shotRay,

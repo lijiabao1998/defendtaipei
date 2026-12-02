@@ -6,6 +6,7 @@
 // every client (multiplayer-ready) and player changes are stored per tile key. Data © OpenStreetMap (ODbL).
 import { buildTemple, type TempleCont } from './temple';
 import { buildRedHouse, buildBopiliao, type WalkIn } from './landmarks';
+import { buildT101, T101_BOX, type T101Built } from './t101';
 import * as THREE from 'three';
 import { chunkify } from '../core/chunk';
 import { compact, freeNow } from '../core/compact';
@@ -45,7 +46,8 @@ export type DIndex = {
   wood?: V2[][];
   /** v24.35 airfields: the outline of each, what is paved (aprons, runway, taxiways), the lawns, the runway's paint */
   air?: { ring: V2[][]; paved: V2[][]; lawn: V2[][]; marks: V2[][] };
-  landmarks: { kind: string; n: string; x: number; z: number }[];
+  /** v24.44 t: 信義區的高樓 drawn with 台北101 (map/t101.ts TowerRow) */
+  landmarks: { kind: string; n: string; x: number; z: number; t?: number[][] }[];
   water: V2[][];
   park: { n?: string; p: V2[] }[];
   landuse: { t: string; p: V2[] }[];
@@ -1702,12 +1704,15 @@ export class District {
   templeStats: { tris: number; meshes: number } | null = null;
   private templeAt: V2 | null = null;
   private walkIns: WalkIn[] = [];
+  /** v24.44 台北101 (map/t101.ts): its lights and its far view are driven from the game loop */
+  t101: T101Built | null = null;
   /** inside the temple walls: lifts the roofs off, as inside any other building */
   landmarkCut(x: number, z: number) {
     for (const w of this.walkIns) {
       const lx = x - w.O[0],
         lz = z - w.O[1];
-      if (lx > w.ub[0] && lx < w.ub[1] && lz > w.ub[2] && lz < w.ub[3]) return { O: w.O, U: [1, 0] as V2, ub: w.ub };
+      if (lx > w.ub[0] && lx < w.ub[1] && lz > w.ub[2] && lz < w.ub[3] && (!w.inside || w.inside(lx, lz)))
+        return { O: w.O, U: [1, 0] as V2, ub: w.ub };
     }
     const t = this.templeAt;
     if (!t || Math.abs(x - t[0]) > 16.2 || Math.abs(z - t[1]) > 19.6) return null;
@@ -1734,6 +1739,7 @@ export class District {
       temple: [-16, -19, 16, 19],
       redhouse: [-26, -12, 42, 12],
       bopiliao: [-27, -5, 27, 5],
+      t101: [T101_BOX[0], T101_BOX[2], T101_BOX[1], T101_BOX[3]],
     };
     return ix.landmarks
       .filter(l => R[l.kind])
@@ -1806,8 +1812,18 @@ export class District {
         const R = build(g, (p, q) => this.d.addSeg({ a: [l.x + p[0], l.z + p[1]], b: [l.x + q[0], l.z + q[1]] }));
         for (const c of R.conts) this.landConts.push({ ...c, p: [l.x + c.p[0], l.z + c.p[1]] });
         this.walkIns.push({ ...R.walk, O: [l.x, l.z] });
+      } else if (l.kind === 't101') {
+        // v24.44 the tower, its podium and the mall; the ground floor is one walk-in (map/t101.ts)
+        const R = buildT101(
+          g,
+          (p, q) => this.d.addSeg({ a: [l.x + p[0], l.z + p[1]], b: [l.x + q[0], l.z + q[1]] }),
+          l.t,
+        );
+        for (const c of R.conts) this.landConts.push({ ...c, p: [l.x + c.p[0], l.z + c.p[1]] });
+        this.walkIns.push({ ...R.walk, O: [l.x, l.z] });
+        this.t101 = R;
       }
-      if (l.kind !== 'redhouse' && l.kind !== 'bopiliao')
+      if (l.kind !== 'redhouse' && l.kind !== 'bopiliao' && l.kind !== 't101')
         g.traverse(o => {
           (o as THREE.Mesh).castShadow = true;
           (o as THREE.Mesh).receiveShadow = true;

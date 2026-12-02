@@ -14,6 +14,8 @@ export type WalkIn = {
   ub: [number, number, number, number];
   /** under a roof, in local coordinates */
   roofAt: (x: number, z: number) => boolean;
+  /** v24.44 the walk-in's own outline inside the box (local coordinates): the cut only applies in it */
+  inside?: (x: number, z: number) => boolean;
 };
 const WHITE = 0xe6decb,
   STONE = 0x8f8b82,
