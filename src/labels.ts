@@ -3,6 +3,14 @@ import { getLanguage } from './i18n';
 /** Display-only localization. Keep persisted labels and gameplay comparison keys unchanged. */
 const EN_LABELS: Readonly<Record<string, string>> = {
   國軍補給箱: 'ROC supply crate',
+  // v24.46 the occupation's posts
+  看守的物資箱: "The guards' supply box",
+  指揮台: 'Command table',
+  彈藥箱: 'Ammunition crate',
+  口糧箱: 'Ration crate',
+  醫療箱: 'Medical crate',
+  飲水箱: 'Water crate',
+  補給箱: 'Supply crate',
   // v24.20
   警局槍櫃: 'Police gun locker',
   // v24.18 東三水街市場

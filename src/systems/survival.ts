@@ -151,8 +151,38 @@ export function newSurv(): SurvState {
     gave: 0,
   };
 }
+/** v24.46 two of the people held at the Dome, who come to the shelter once it is taken back */
+export function domeSurvivors(): Survivor[] {
+  const S = (id: string, name: string, role: string, skill: Survivor['skill']): Survivor => ({
+    id,
+    name,
+    role,
+    skill,
+    hunger: 35,
+    sick: 10,
+    hurt: 15,
+    mood: 45,
+    here: true,
+  });
+  return [
+    S(
+      'dome1',
+      tr('林老師', 'Ms Lin'),
+      tr('國中老師，被關在大巨蛋（會安定人心）', 'A school teacher held at the Dome (morale)'),
+      'pray',
+    ),
+    S(
+      'dome2',
+      tr('阿凱', 'Kai'),
+      tr('冷氣師傅，被關在大巨蛋（會修東西）', 'An air-con fitter held at the Dome (repairs)'),
+      'build',
+    ),
+  ];
+}
 /** Render legacy saves in the active locale without rewriting stored identity fields. */
-const SURVIVOR_LABELS = new Map(newSurv().group.map(g => [g.id, { name: g.name, role: g.role }]));
+const SURVIVOR_LABELS = new Map(
+  [...newSurv().group, ...domeSurvivors()].map(g => [g.id, { name: g.name, role: g.role }]),
+);
 export const survivorName = (g: Pick<Survivor, 'id' | 'name'>) => SURVIVOR_LABELS.get(g.id)?.name ?? g.name;
 export const survivorRole = (g: Pick<Survivor, 'id' | 'role'>) => SURVIVOR_LABELS.get(g.id)?.role ?? g.role;
 

@@ -45,7 +45,8 @@ const fp = await p.evaluate(() => {
   };
   const by = {};
   for (const c of g.conts) {
-    if (String(c.id).startsWith('lmk_101_')) continue;
+    // 101's own, and those of the landmarks and posts that came after it (v24.45, v24.46)
+    if (/^(lmk_(101|sy|dome|tb)_|pst_)/.test(String(c.id))) continue;
     const k = String(c.id).replace(/[0-9_].*$/, '') || String(c.id).slice(0, 3);
     const m = c.mesh;
     (by[k] ||= []).push(
