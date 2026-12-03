@@ -302,6 +302,11 @@ for (const r of allR) {
 out.landmarks.push({ kind: 'bopiliao', n: '剝皮寮', x: -160, z: 445 });
 // v24.44 台北101 (the tiles round it come from expand.mjs); its 信義 tower rows are added by scripts/towers.mjs
 out.landmarks.push({ kind: 't101', n: '台北101', x: 6234, z: 810 });
+// v24.45 the three big footprints near it the district leaves empty (over 8000 m²): built by map/sunyat.ts, map/dome.ts,
+// map/tobacco.ts at the centres of their OSM outlines (ways 189788192, 442195153, the district's 製菸工廠)
+out.landmarks.push({ kind: 'sunyat', n: '國父紀念館', x: 5778, z: 108 });
+out.landmarks.push({ kind: 'dome', n: '臺北大巨蛋', x: 5706.6, z: -152.5 });
+out.landmarks.push({ kind: 'tobacco', n: '松山文創園區', x: 5799, z: -293.4 });
 out.generated = ng;
 fs.writeFileSync('/tmp/osm/district-roads.json', JSON.stringify(fullRoads));
 fs.rmSync('public/data/district', { recursive: true, force: true });

@@ -7,6 +7,9 @@
 import { buildTemple, type TempleCont } from './temple';
 import { buildRedHouse, buildBopiliao, type WalkIn } from './landmarks';
 import { buildT101, T101_BOX, type T101Built } from './t101';
+import { buildSunYat, type LandBuilt } from './sunyat';
+import { buildDome } from './dome';
+import { buildTobacco, TB_KEEP } from './tobacco';
 import * as THREE from 'three';
 import { chunkify } from '../core/chunk';
 import { compact, freeNow } from '../core/compact';
@@ -407,6 +410,13 @@ const CLOTHC = [0xf4f4f0, 0x3a5fa8, 0xd84a4a, 0xf0c030, 0x6aa86a, 0x222222, 0xe8
 
 type Tile = { key: string; cx: number; cz: number; g: THREE.Group; detail: THREE.Group; segs: Seg[]; info: TileInfo };
 
+/** v24.45 walk-in landmarks built by their own modules: kind → builder */
+const LAND: Record<string, (g: THREE.Group, addSeg: (a: V2, b: V2) => void) => LandBuilt> = {
+  sunyat: buildSunYat,
+  dome: buildDome,
+  tobacco: buildTobacco,
+};
+
 export class District {
   ix!: DIndex;
   ready: Promise<void>;
@@ -737,6 +747,8 @@ export class District {
   }
   /** distance to nearest loaded/cached district road edge (centre distance minus half width) */
   private kept: ReturnType<typeof District.keepOut> | null = null;
+  /** v24.45 the footprints of the landmarks built by their own modules */
+  private landKeep: ReturnType<typeof District.rects> | null = null;
   /** v24.35 the boxes of the parks and of the woods (a tile looks only at the ones it overlaps) */
   private pbox: number[][] | null = null;
   private wbox: number[][] | null = null;
@@ -1528,6 +1540,10 @@ export class District {
       b[0] <= cx + T / 2 && b[2] >= cx - T / 2 && b[1] <= cz + T / 2 && b[3] >= cz - T / 2;
     const pbox = (this.pbox ||= this.ix.park.map(pk => boxOf(pk.p)));
     const pkHere: V2[][] = [];
+    const landKeep = (this.landKeep ||= District.rects({
+      ...this.ix,
+      landmarks: this.ix.landmarks.filter(l => LAND[l.kind]),
+    }));
     for (let pi = 0; pi < this.ix.park.length; pi++) {
       const pk = this.ix.park[pi];
       if (!onTile(pbox[pi])) {
@@ -1542,10 +1558,17 @@ export class District {
         if (!pip([x, z], pk.p) || this.d.inCore(x, z)) continue;
         n++;
         const v = rnd();
-        if (v < 0.6) trunk(x, z, forest.park(x, z, rnd).r);
-        else if (v < 0.85) forest.add('shrub', x, z, rnd() * 6, 0.8 + rnd() * 0.6, 0, 0.85 + rnd() * 0.3);
+        // v24.45 nothing grows inside the new walk-in landmarks (巴洛克花園 is the tobacco factory's courtyard,
+        // laid out by map/tobacco.ts): the same numbers are drawn, nothing is kept
+        const off = landKeep.some(r => x > r[0] && z > r[1] && x < r[2] && z < r[3]);
+        forest.skip = off;
+        if (v < 0.6) {
+          const r = forest.park(x, z, rnd).r;
+          if (!off) trunk(x, z, r);
+        } else if (v < 0.85) forest.add('shrub', x, z, rnd() * 6, 0.8 + rnd() * 0.6, 0, 0.85 + rnd() * 0.3);
         else if (v < 0.93) forest.add('bench', x, z, rnd() * 6);
         else forest.add('plamp', x, z, 0);
+        forest.skip = false;
       }
     }
     // v24.35 woodland: trees from a stream of their own (the tile's stream is left alone), off the paths, off the
@@ -1706,13 +1729,21 @@ export class District {
   private walkIns: WalkIn[] = [];
   /** v24.44 台北101 (map/t101.ts): its lights and its far view are driven from the game loop */
   t101: T101Built | null = null;
+  /** v24.45 the other walk-in landmarks' lights (night 0..1, power, seconds), driven from the game loop */
+  landTicks: LandBuilt['tick'][] = [];
+  /** v24.45 what each of them is made of (for the checks) */
+  landStats: Record<string, LandBuilt['stats']> = {};
   /** inside the temple walls: lifts the roofs off, as inside any other building */
   landmarkCut(x: number, z: number) {
     for (const w of this.walkIns) {
       const lx = x - w.O[0],
         lz = z - w.O[1];
-      if (lx > w.ub[0] && lx < w.ub[1] && lz > w.ub[2] && lz < w.ub[3] && (!w.inside || w.inside(lx, lz)))
-        return { O: w.O, U: [1, 0] as V2, ub: w.ub };
+      // (v24.45 a turned box: u and v along its own axes)
+      const U = w.U ?? ([1, 0] as V2);
+      const u = lx * U[0] + lz * U[1],
+        v = -lx * U[1] + lz * U[0];
+      if (u > w.ub[0] && u < w.ub[1] && v > w.ub[2] && v < w.ub[3] && (!w.inside || w.inside(lx, lz)))
+        return { O: w.O, U, ub: w.ub };
     }
     const t = this.templeAt;
     if (!t || Math.abs(x - t[0]) > 16.2 || Math.abs(z - t[1]) > 19.6) return null;
@@ -1740,13 +1771,20 @@ export class District {
       redhouse: [-26, -12, 42, 12],
       bopiliao: [-27, -5, 27, 5],
       t101: [T101_BOX[0], T101_BOX[2], T101_BOX[1], T101_BOX[3]],
+      // v24.45 (world axes round each landmark's centre, wide enough for its turn)
+      sunyat: [-60, -60, 60, 63],
+      dome: [-158, -132, 118, 92],
+      tobacco: [-84.5, -48.5, 84.5, 48.5],
     };
+    // (and small ones apart from the landmark: the chimney east of the tobacco factory)
+    const MORE: Record<string, [number, number, number, number][]> = { tobacco: TB_KEEP };
     return ix.landmarks
       .filter(l => R[l.kind])
-      .map(l => {
-        const r = R[l.kind];
-        return [l.x + r[0], l.z + r[1], l.x + r[2], l.z + r[3]] as [number, number, number, number];
-      });
+      .flatMap(l =>
+        [R[l.kind], ...(MORE[l.kind] ?? [])].map(
+          r => [l.x + r[0], l.z + r[1], l.x + r[2], l.z + r[3]] as [number, number, number, number],
+        ),
+      );
   }
   /** v24.17 where no vehicle, wreck or street lamp belongs: inside the walk-in landmarks and on the temple square */
   static keepOut(ix: DIndex) {
@@ -1822,8 +1860,17 @@ export class District {
         for (const c of R.conts) this.landConts.push({ ...c, p: [l.x + c.p[0], l.z + c.p[1]] });
         this.walkIns.push({ ...R.walk, O: [l.x, l.z] });
         this.t101 = R;
+      } else if (LAND[l.kind]) {
+        // v24.45 國父紀念館 and its neighbours, walk-in (map/sunyat.ts …)
+        const R = LAND[l.kind](g, (p, q) =>
+          this.d.addSeg({ a: [l.x + p[0], l.z + p[1]], b: [l.x + q[0], l.z + q[1]] }),
+        );
+        for (const c of R.conts) this.landConts.push({ ...c, p: [l.x + c.p[0], l.z + c.p[1]] });
+        this.walkIns.push({ ...R.walk, O: [l.x, l.z] });
+        this.landTicks.push(R.tick);
+        this.landStats[l.kind] = R.stats;
       }
-      if (l.kind !== 'redhouse' && l.kind !== 'bopiliao' && l.kind !== 't101')
+      if (l.kind !== 'redhouse' && l.kind !== 'bopiliao' && l.kind !== 't101' && !LAND[l.kind])
         g.traverse(o => {
           (o as THREE.Mesh).castShadow = true;
           (o as THREE.Mesh).receiveShadow = true;

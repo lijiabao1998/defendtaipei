@@ -1291,7 +1291,7 @@ export class GameMap {
         c.fill();
         if (f * z < 7) continue;
         // v24.44 a tower for 台北101, the gate for the rest as before
-        const t = (l.kind === 't101' ? '▲ ' : '⛩ ') + l.n;
+        const t = (/^(t101|sunyat|dome|tobacco)$/.test(l.kind ?? '') ? '▲ ' : '⛩ ') + l.n;
         c.strokeText(t, X, Y - f * 0.85);
         c.fillText(t, X, Y - f * 0.85);
       }
