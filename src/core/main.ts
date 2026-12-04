@@ -168,7 +168,27 @@ import {
 } from '../ui/menu';
 import { VERSION } from './version';
 import { emit, on } from './bus';
-import { createStoryRunner, playStoryEffects, STORY_TIMELINE, POWER_OFF, WATER_OFF, EV0, EV1 } from '../story';
+import {
+  createStoryRunner,
+  playStoryEffects,
+  loadStory,
+  broadcastText,
+  STORY_TIMELINE,
+  STORY_PROLOGUE,
+  STORY_LATE,
+  STORY_ACTS,
+  ALL_CLEAR_ID,
+  EVAC_HELI_ID,
+  EVAC_BOAT_ID,
+  ENDINGS,
+  AM765_STATION,
+  POWER_OFF,
+  WATER_OFF,
+  EV0,
+  EV1,
+  type StoryEvent,
+  type StoryProgress,
+} from '../story';
 import { MPQ, MP_ON, MATES_ON } from '../debug/flags';
 import { PRO_NEWS } from '../story/broadcasts/prologue';
 
@@ -2228,6 +2248,8 @@ function rocCheck(silent: boolean) {
   }
   if (ROC.unlocked && !ROC.offensive && libN() >= NSEC - 2 && roc && !silent) {
     ROC.offensive = true;
+    // v24.47 the counteroffensive opens act four if day 9 has not already
+    actCard(4);
     const rest = [...Array(NSEC).keys()].filter(i => !liberated.has(i));
     const r = nearestRoad(player.pos.x, player.pos.z, /西園路/) || mainRoads[0];
     const route = r.p.length > 1 ? (r.p[0][1] > r.p[r.p.length - 1][1] ? r.p.slice() : r.p.slice().reverse()) : r.p;
@@ -2259,6 +2281,11 @@ function rocEnding() {
   closePanel();
   setSpeed(1);
   started = false;
+  // v24.47 the story's ending: the all-clear sounds over the column (the siren's long tone and AM765), and the
+  // ending is kept in the endings list
+  endingReached(ALL_CLEAR_ID);
+  const allClear = loadStory().events.find(e => e.id === ALL_CLEAR_ID);
+  if (allClear) playStory(allClear);
   const ov = document.createElement('div');
   ov.id = 'roccine';
   ov.innerHTML = tr(
@@ -2287,8 +2314,8 @@ function rocCineStep(dt: number) {
     d.className = 'win';
     d.innerHTML =
       getLanguage() === 'en'
-        ? `<h1>Wanhua Reclaimed</h1><h2>Ending: ROC forces and the people of Wanhua stood together and drove the occupation forces out of Monga.</h2><p class="survend">${SV.endingText(surv)}</p><table><tr><td>Days survived</td><td>${day} days</td></tr><tr><td>Neighborhoods reclaimed</td><td>${libN()} / ${NSEC}</td></tr><tr><td>Occupation soldiers defeated</td><td>${player.kills}</td></tr><tr><td>Armored vehicles destroyed</td><td>${armor ? armor.list.filter(a => a.dead).length : 0}</td></tr></table><p>Two other endings await: evacuate by helicopter or small boat to the USS Gerald R. Ford.</p><button onclick="location.reload()">Play again</button>`
-        : `<h1>奪回萬華</h1><h2>結局：國軍與萬華的街坊並肩，把佔領軍趕出了艋舺。</h2><p class="survend">${SV.endingText(surv)}</p><table><tr><td>存活天數</td><td>${day} 天</td></tr><tr><td>奪回街區</td><td>${libN()} / ${NSEC}</td></tr><tr><td>擊倒佔領軍</td><td>${player.kills}</td></tr><tr><td>擊毀裝甲</td><td>${armor ? armor.list.filter(a => a.dead).length : 0}</td></tr></table><p>另有兩種結局：搭直升機或小艇撤離至福特號航空母艦。</p><button onclick="location.reload()">再玩一次</button>`;
+        ? `<h1>Wanhua Reclaimed</h1><h2>Ending: ROC forces and the people of Wanhua stood together and drove the occupation forces out of Monga.</h2><p class="aclear">${AM765_STATION}: “${broadcastText('am765_all_clear')}”</p><p class="survend">${SV.endingText(surv)}</p><table><tr><td>Days survived</td><td>${day} days</td></tr><tr><td>Neighborhoods reclaimed</td><td>${libN()} / ${NSEC}</td></tr><tr><td>Occupation soldiers defeated</td><td>${player.kills}</td></tr><tr><td>Armored vehicles destroyed</td><td>${armor ? armor.list.filter(a => a.dead).length : 0}</td></tr></table><p>Two other endings await: evacuate by helicopter or small boat to the USS Gerald R. Ford.</p>${endingsLine()}<button onclick="location.reload()">Play again</button>`
+        : `<h1>奪回萬華</h1><h2>結局：國軍與萬華的街坊並肩，把佔領軍趕出了艋舺。</h2><p class="aclear">${AM765_STATION}：「${broadcastText('am765_all_clear')}」</p><p class="survend">${SV.endingText(surv)}</p><table><tr><td>存活天數</td><td>${day} 天</td></tr><tr><td>奪回街區</td><td>${libN()} / ${NSEC}</td></tr><tr><td>擊倒佔領軍</td><td>${player.kills}</td></tr><tr><td>擊毀裝甲</td><td>${armor ? armor.list.filter(a => a.dead).length : 0}</td></tr></table><p>另有兩種結局：搭直升機或小艇撤離至福特號航空母艦。</p>${endingsLine()}<button onclick="location.reload()">再玩一次</button>`;
     document.body.appendChild(d);
   }
 }
@@ -10092,6 +10119,10 @@ const evacOpen = () => !UT.ev.ex && gameMin >= EV0 && gameMin < EV1;
 function doEvac(mode: 'heli' | 'boat' = 'heli') {
   if (cine.on) return;
   if (mode === 'heli') UT.ev.ex = 1;
+  // v24.47 kept in the endings list; its narration is quoted on the screen after the cinematic
+  const endId = mode === 'boat' ? EVAC_BOAT_ID : EVAC_HELI_ID;
+  endingReached(endId);
+  const endText = loadStory().events.find(e => e.id === endId)?.text ?? '';
   // v24.42 whoever is with the player (on their feet, within 10 m, or riding) gets aboard; the rest stay in Wanhua
   // (one who is down within reach is carried aboard)
   const aboard = mates.filter(
@@ -10123,8 +10154,8 @@ function doEvac(mode: 'heli' | 'boat' = 'heli') {
     d.id = 'evacend';
     d.innerHTML =
       getLanguage() === 'en'
-        ? `<h1>You have reached safety aboard USS Gerald R. Ford (CVN-78)</h1><h2>An alternate ending: you survived and carried Wanhua's story to the world. (Evacuation route: ${mode === 'boat' ? 'Boat · Out to sea via the Tamsui River' : 'Helicopter · Riverside extraction zone'})</h2><table><tr><td>Evacuation route</td><td>${mode === 'boat' ? '🚤 Boat (contact pickup)' : '🚁 Helicopter'}</td></tr><tr><td>Days survived</td><td>${day} days (Day ${day}, ${hh2})</td></tr><tr><td>Districts reclaimed</td><td>${libN()} / ${NSEC}</td></tr><tr><td>Occupation troops defeated</td><td>${player.kills}</td></tr><tr><td>Items carried</td><td>${items} items</td></tr>${withRow}</table><div><button id=evcont>Stay in Wanhua (the road to liberation)</button><button id=evnew>New game</button></div><p style="font-size:12px;color:#678;margin-top:18px">A work of fiction · Ships and helicopters use generic low-poly models</p>`
-        : `<h1>您已成功撤離至 福特號航空母艦（USS Gerald R. Ford, CVN-78）</h1><h2>另一個結局：你活了下來，把萬華的故事帶出去。（撤離路線：${mode === 'boat' ? '小艇・淡水河出海' : '直升機・河濱撤離區'}）</h2><table><tr><td>撤離路線</td><td>${mode === 'boat' ? '🚤 小艇（聯絡人接應）' : '🚁 直升機'}</td></tr><tr><td>存活天數</td><td>${day} 天（第 ${day} 天 ${hh2}）</td></tr><tr><td>奪回街區</td><td>${libN()} / ${NSEC}</td></tr><tr><td>擊倒佔領軍</td><td>${player.kills}</td></tr><tr><td>攜帶物品</td><td>${items} 件</td></tr>${withRow}</table><div><button id=evcont>繼續留在萬華（奪回之路）</button><button id=evnew>新遊戲</button></div><p style="font-size:12px;color:#678;margin-top:18px">虛構作品・艦艇與直升機為通用低多邊形模型</p>`;
+        ? `<h1>You have reached safety aboard USS Gerald R. Ford (CVN-78)</h1><h2>An alternate ending: you survived and carried Wanhua's story to the world. (Evacuation route: ${mode === 'boat' ? 'Boat · Out to sea via the Tamsui River' : 'Helicopter · Riverside extraction zone'})</h2><p class="survend">${endText}</p><table><tr><td>Evacuation route</td><td>${mode === 'boat' ? '🚤 Boat (contact pickup)' : '🚁 Helicopter'}</td></tr><tr><td>Days survived</td><td>${day} days (Day ${day}, ${hh2})</td></tr><tr><td>Districts reclaimed</td><td>${libN()} / ${NSEC}</td></tr><tr><td>Occupation troops defeated</td><td>${player.kills}</td></tr><tr><td>Items carried</td><td>${items} items</td></tr>${withRow}</table>${endingsLine()}<div><button id=evcont>Stay in Wanhua (the road to liberation)</button><button id=evnew>New game</button></div><p style="font-size:12px;color:#678;margin-top:18px">A work of fiction · Ships and helicopters use generic low-poly models</p>`
+        : `<h1>您已成功撤離至 福特號航空母艦（USS Gerald R. Ford, CVN-78）</h1><h2>另一個結局：你活了下來，把萬華的故事帶出去。（撤離路線：${mode === 'boat' ? '小艇・淡水河出海' : '直升機・河濱撤離區'}）</h2><p class="survend">${endText}</p><table><tr><td>撤離路線</td><td>${mode === 'boat' ? '🚤 小艇（聯絡人接應）' : '🚁 直升機'}</td></tr><tr><td>存活天數</td><td>${day} 天（第 ${day} 天 ${hh2}）</td></tr><tr><td>奪回街區</td><td>${libN()} / ${NSEC}</td></tr><tr><td>擊倒佔領軍</td><td>${player.kills}</td></tr><tr><td>攜帶物品</td><td>${items} 件</td></tr>${withRow}</table>${endingsLine()}<div><button id=evcont>繼續留在萬華（奪回之路）</button><button id=evnew>新遊戲</button></div><p style="font-size:12px;color:#678;margin-top:18px">虛構作品・艦艇與直升機為通用低多邊形模型</p>`;
     document.body.appendChild(d);
     $('evcont').onclick = () => {
       d.remove();
@@ -10187,14 +10218,140 @@ function phone(who: string, msg: string) {
   phoneTimer(el, 9000);
   log(`${who}：${msg}`, '#9fd0ff', 'radio');
 }
-// Explicit developer-only event trigger; no story events are scheduled automatically.
+// Explicit developer-only event trigger (`?storydebug=1`): fires any story event by hand, with its own record.
 const STORY_DEBUG = new URLSearchParams(location.search).get('storydebug') === '1';
 let storySaved: unknown;
 let storyRunner = createStoryRunner();
-if (STORY_DEBUG)
-  on('broadcast', e => {
-    if (started && !dead) phone(e.station, e.text);
-  });
+// v24.47 act 1 and the endings play AM765 scripts in every game now, not only with the debug flag
+on('broadcast', e => {
+  if (started && !dead) phone(e.station, e.text);
+});
+// ---------- v24.47 the four acts: title cards, act 1 in the prologue, act 4 after the evacuation window ----------
+const ACT_NUM: [string, string][] = [
+  ['第一幕', 'Act One'],
+  ['第二幕', 'Act Two'],
+  ['第三幕', 'Act Three'],
+  ['第四幕', 'Act Four'],
+];
+/** cards waiting to be shown (one at a time; anything but act 1's waits for the prologue to end) */
+const actQ: number[] = [];
+/** the title card of an act, once per game (`ut.ev.act_<n>` in the save) */
+function actCard(n: number) {
+  const k = 'act_' + n;
+  if (UT.ev[k]) return;
+  UT.ev[k] = 1;
+  actQ.push(n);
+}
+/** the card on screen and how long it has been up, in seconds counted per drawn frame, at most 0.25 s a frame: right
+ *  after a game starts a busy page may draw only a few frames a second, and a card timed by the clock faded out before
+ *  it had faded in (act 1's, in the prologue) */
+let actUp: { el: HTMLElement; t: number; last: number } | null = null;
+/** every frame, cinematics and the title screen included: a card holds still while the game is paused, and goes when a
+ *  cinematic starts or the game ends */
+function actCardsTick() {
+  const now = performance.now();
+  if (actUp) {
+    const u = actUp;
+    if (!paused) u.t += Math.min(0.25, (now - u.last) / 1000);
+    u.last = now;
+    u.el.style.opacity = String(u.t < 1.4 ? u.t / 1.4 : u.t < 5.6 ? 1 : Math.max(0, (7.2 - u.t) / 1.6));
+    if (u.t >= 7.2 || !started || dead || cine.on || rocCine) {
+      u.el.remove();
+      actUp = null;
+    }
+    return;
+  }
+  if (!started || dead || paused) return;
+  if (!actQ.length || (PRO.on && actQ[0] !== 1) || cine.on) return;
+  if (document.getElementById('reclaim-title')) return;
+  const n = actQ.shift()!;
+  const a = STORY_ACTS.find(q => q.act === n);
+  if (!a) return;
+  const num = getLanguage() === 'en' ? ACT_NUM[n - 1][1] : ACT_NUM[n - 1][0];
+  const el = document.createElement('div');
+  el.id = 'act-card';
+  el.dataset.act = String(n);
+  el.style.cssText =
+    'position:fixed;left:0;right:0;top:30%;text-align:center;pointer-events:none;z-index:31;' +
+    'opacity:0;text-shadow:0 2px 12px #000,0 0 3px #000;padding:0 16px';
+  const h = (t: string, css: string) => {
+    const d = document.createElement('div');
+    d.textContent = t;
+    d.style.cssText = css;
+    el.appendChild(d);
+  };
+  h(num, 'font:600 clamp(13px,1.8vw,17px) sans-serif;letter-spacing:.45em;color:#cfd8e3');
+  h(a.title, 'font:bold clamp(34px,7vw,64px) serif;letter-spacing:.25em;color:#fff;margin:6px 0 8px');
+  h(a.line, 'font:clamp(14px,2.2vw,19px) sans-serif;color:#e8e2d0');
+  document.body.appendChild(el);
+  actUp = { el, t: 0, last: now };
+  log(`— ${num}　${a.title} —`, '#cfd8e3');
+}
+/** play one story event: mark it in the save; if it is fresh, show it (phone card, or narration in the log) and run
+ *  its effects. A stale one (a save from before it existed, a jump in time) is only marked. */
+function playStory(ev: StoryEvent, fresh = true) {
+  UT.ev[ev.id] = 1;
+  storyTrace.push((fresh ? '' : '~') + ev.id);
+  if (!fresh) return;
+  if (ev.who) phone(ev.who, ev.text);
+  else log(ev.text, '#cfd8e3');
+  playStoryEffects(ev);
+}
+/** v24.47 for the checks: the story events played in this page (`~` = only marked) and the sirens, in order */
+const storyTrace: string[] = [];
+on('alert', e => {
+  storyTrace.push('alert:' + (e?.kind ?? 'alert'));
+  if (storyTrace.length > 200) storyTrace.shift();
+});
+/** v24.47 set when a save is loaded: the first story check then marks act-4 events that are already due without
+ *  playing them (a save from before v24.47 would otherwise get them all at once) */
+let storyQuiet = false;
+const postsBack = () => posts.filter(postTaken).length;
+const progressReached = (w: StoryProgress) =>
+  (w.sectors === undefined || libN() >= w.sectors) && (w.posts === undefined || postsBack() >= w.posts);
+// ---------- v24.47 the endings reached, kept across games (a save is deleted at death and at a new game) ----------
+const ENDINGS_KEY = 'defendtaipei-endings-v1';
+type EndingRec = Record<string, { n: number; day: number }>;
+function readEndings(): EndingRec {
+  try {
+    const o = JSON.parse(localStorage.getItem(ENDINGS_KEY) || '{}');
+    return o && typeof o === 'object' ? o : {};
+  } catch {
+    return {};
+  }
+}
+function endingReached(id: string) {
+  const day = Math.floor(gameMin / 1440) + 1;
+  const r = readEndings();
+  const was = r[id];
+  r[id] = { n: (was?.n || 0) + 1, day: was ? Math.min(was.day, day) : day };
+  try {
+    localStorage.setItem(ENDINGS_KEY, JSON.stringify(r));
+  } catch {
+    // storage full or blocked: the ending still plays
+  }
+  // its narration goes to the log (the cinematic covers the screen; the log is there when the player stays on)
+  const ev = loadStory().events.find(e => e.id === id);
+  if (ev && !ev.emits.length) log(ev.text, '#cfd8e3');
+}
+function endingsCount() {
+  const r = readEndings();
+  return ENDINGS.filter(e => r[e.id]).length;
+}
+const endingsLine = () =>
+  `<p class="endn">${tr('已達成的結局', 'Endings reached')}：${endingsCount()} / ${ENDINGS.length}</p>`;
+function endingsHtml() {
+  const r = readEndings();
+  return `<div class="endl">${ENDINGS.map(e => {
+    const got = r[e.id];
+    const when = got
+      ? getLanguage() === 'en'
+        ? `Reached on day ${got.day}${got.n > 1 ? ` (${got.n} times)` : ''}`
+        : `第 ${got.day} 天達成${got.n > 1 ? `（${got.n} 次）` : ''}`
+      : e.hint;
+    return `<div class="endi${got ? ' got' : ''}" data-id="${e.id}"><b>${got ? '✓' : '🔒'} ${got ? e.name : '？？？'}</b><p>${when}</p></div>`;
+  }).join('')}</div><p class="mnote">${tr('已達成', 'Reached')} ${endingsCount()} / ${ENDINGS.length}</p>`;
+}
 let spoilT = 0;
 const PERISH = ['bento', 'rice', 'oden', 'soymilk', 'milktea', 'danbing', 'chicken', 'sausage', 'egg'];
 function updateStory(gm: number) {
@@ -10203,8 +10360,21 @@ function updateStory(gm: number) {
     if (gameMin >= e.at && !UT.ev[e.id]) {
       UT.ev[e.id] = 1;
       playStoryEffects(e);
-      if (gameMin - e.at < 120) phone(e.who, e.text);
+      if (gameMin - e.at < 120) {
+        phone(e.who, e.text);
+        actCard(e.act);
+      } else UT.ev['act_' + e.act] = 1;
     }
+  // v24.47 act 4: after the evacuation window by time, and whenever the player gets far enough
+  for (const e of STORY_LATE) {
+    if (UT.ev[e.id]) continue;
+    if (e.at !== undefined ? gameMin < e.at : !progressReached(e.when!)) continue;
+    const fresh = !storyQuiet && (e.at === undefined || gameMin - e.at < 120);
+    playStory(e, fresh);
+    // the timed ones open act four (day 9); a save from before v24.47 gets the card with its next fresh one
+    if (fresh && e.at !== undefined) actCard(4);
+  }
+  storyQuiet = false;
   if (gameMin >= POWER_OFF) UT.power = false;
   if (gameMin >= WATER_OFF) UT.water = false;
   if (!UT.power) {
@@ -11481,6 +11651,7 @@ function skylineStep(dt: number) {
 }
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
+  actCardsTick();
   if (cine.on) {
     fastShowAll(scene);
     requestAnimationFrame(loop);
@@ -11530,6 +11701,8 @@ const PRO = {
   nb: 0,
   sir: null as any,
   msgs: 0,
+  /** v24.47 how many act-1 story events have played */
+  a1: 0,
 };
 // v23.2: the prologue's attack emits 'alert' on the event bus; the siren listens (synchronous, same timing as before)
 on('alert', e => siren(true, e?.kind ?? 'alert'));
@@ -11551,7 +11724,7 @@ function scrFlash(col: string, ms = 600) {
   setTimeout(() => f.remove(), ms + 100);
 }
 function startPrologue(from: V2, dest: V2, label: string) {
-  Object.assign(PRO, { on: true, hide: true, t: 0, stage: 1, from, dest, label, msgs: 0, nb: 0 });
+  Object.assign(PRO, { on: true, hide: true, t: 0, stage: 1, from, dest, label, msgs: 0, nb: 0, a1: 0 });
   gameMin = 7 * 60 + 20;
   roadT.rebuild();
   traffic.start(
@@ -11625,6 +11798,9 @@ function updatePrologue(dt: number) {
       const [, w, m] = PRO_NEWS[PRO.msgs++];
       phone(w, m);
     }
+    // v24.47 act 1 (前兆) plays between the morning's pushes, until the attack
+    if (PRO.t > 4.4) actCard(1);
+    while (PRO.a1 < STORY_PROLOGUE.length && PRO.t > STORY_PROLOGUE[PRO.a1].sec) playStory(STORY_PROLOGUE[PRO.a1++]);
     $('objective').textContent =
       getLanguage() === 'en'
         ? `🧭 Head to ${PRO.label} (${Math.round(left)} m remaining) | Follow the yellow beam`
@@ -12431,6 +12607,7 @@ async function boot() {
         kills: sv.k,
       });
       gameMin = sv.t;
+      storyQuiet = true;
       DAYH = sv.dl || 1;
       if (sv.wx) Object.assign(WX, sv.wx);
       if (sv.ex) UT.ev.ex = 1;
@@ -12662,8 +12839,8 @@ async function boot() {
         )
       : '') +
     (getLanguage() === 'en'
-      ? `<button data-a="new"${sv ? '' : ' class="pri"'}>New game</button><button data-a="mp"${MP_ON ? '' : ' class="soon" aria-disabled="true"'}>${MP_ON ? 'Multiplayer' : 'Multiplayer<small> (coming soon)</small>'}</button><button data-a="set">Settings</button><button data-a="help">Controls</button><button data-a="about">Credits / About</button>`
-      : `<button data-a="new"${sv ? '' : ' class="pri"'}>新遊戲</button><button data-a="mp"${MP_ON ? '' : ' class="soon" aria-disabled="true"'}>${MP_ON ? '多人連線' : '多人連線<small>（即將開放）</small>'}</button><button data-a="set">設定</button><button data-a="help">操作說明</button><button data-a="about">製作名單／關於</button>`);
+      ? `<button data-a="new"${sv ? '' : ' class="pri"'}>New game</button><button data-a="mp"${MP_ON ? '' : ' class="soon" aria-disabled="true"'}>${MP_ON ? 'Multiplayer' : 'Multiplayer<small> (coming soon)</small>'}</button><button data-a="set">Settings</button><button data-a="help">Controls</button><button data-a="end">Endings</button><button data-a="about">Credits / About</button>`
+      : `<button data-a="new"${sv ? '' : ' class="pri"'}>新遊戲</button><button data-a="mp"${MP_ON ? '' : ' class="soon" aria-disabled="true"'}>${MP_ON ? '多人連線' : '多人連線<small>（即將開放）</small>'}</button><button data-a="set">設定</button><button data-a="help">操作說明</button><button data-a="end">結局</button><button data-a="about">製作名單／關於</button>`);
   const showSel = (mp = false) => {
     document.body.classList.add('selmode');
     setSelectionStep(0);
@@ -12699,6 +12876,7 @@ async function boot() {
           else soonToast(tr('多人連線即將開放，敬請期待', 'Multiplayer is coming soon. Stay tuned!'));
         } else if (a === 'set') openSettings();
         else if (a === 'help') openHelp();
+        else if (a === 'end') openPanel(tr('🎬 結局', '🎬 Endings'), endingsHtml());
         else openAbout();
       }),
   );
@@ -13990,6 +14168,18 @@ async function boot() {
         }
       rocCheck(false);
     },
+    /** v24.47 the story: what has played (act cards, act 1 and act 4 events, endings in this game), the act cards
+     *  waiting, the one on screen, and the progress act 4 waits for */
+    story: () => ({
+      ev: Object.keys(UT.ev).filter(k => /^(act_|act1_|act4_|ending_)/.test(k)),
+      queue: actQ.slice(),
+      card: document.getElementById('act-card')?.dataset.act ?? null,
+      trace: storyTrace.slice(),
+      posts: postsBack(),
+      lib: libN(),
+    }),
+    /** v24.47 the endings reached, across games */
+    endings: () => readEndings(),
     lastBlast: () => lastBlast,
     shells,
     blastFx,

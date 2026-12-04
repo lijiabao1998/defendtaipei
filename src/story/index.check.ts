@@ -8,6 +8,13 @@ import {
   playStoryEffects,
   runStoryEvent,
   STORY_TIMELINE,
+  STORY_PROLOGUE,
+  STORY_LATE,
+  STORY_ACTS,
+  ENDINGS,
+  EVAC_HELI_ID,
+  EVAC_BOAT_ID,
+  broadcastText,
   POWER_OFF,
   WATER_OFF,
   EV0,
@@ -109,6 +116,32 @@ ok(
   JSON.stringify(seen) === JSON.stringify(['utility:power', 'airdrop', 'slowdown:reason', 'utility:water']),
   `timeline effects: blackout, airdrop, evacuation slow-down, water cut (${seen.join(',')})`,
 );
+
+// v24.47 act 1 plays in the prologue, act 4 after the evacuation window, and the endings list matches the endings
+ok(
+  STORY_PROLOGUE.map(e => e.id).join() === 'act1_drill_news,act1_panic_buying,act1_siren_test' &&
+    STORY_PROLOGUE.every((e, i) => e.sec > 3 && e.sec < 75 && (i === 0 || e.sec > STORY_PROLOGUE[i - 1].sec)),
+  `act 1 in the prologue, in order, before its 75 s run out (${STORY_PROLOGUE.map(e => e.sec).join(',')})`,
+);
+ok(
+  STORY_LATE.length >= 5 &&
+    STORY_LATE.every(e => e.act === 4 && e.who && e.text && (e.at === undefined) !== (e.when === undefined)),
+  `act 4 has ${STORY_LATE.length} events, each by time or by progress, with a sender`,
+);
+ok(
+  STORY_LATE.filter(e => e.at !== undefined).every(e => e.at! > EV1),
+  'act 4 by time comes after the evacuation window closes',
+);
+ok(
+  ENDINGS.map(e => e.id).join() === [ALL_CLEAR_ID, EVAC_HELI_ID, EVAC_BOAT_ID].join() &&
+    ENDINGS.every(e => loadStory().events.some(q => q.id === e.id && q.act === 4 && q.ending) && e.name && e.hint),
+  'the endings list: all-clear, helicopter, boat, each an act-4 ending with a name and a hint',
+);
+ok(
+  STORY_ACTS.length === 4 && STORY_ACTS.every(a => a.title && a.line),
+  'four acts, each with a title and a line for its card',
+);
+ok(broadcastText('am765_all_clear').length > 10, 'the all-clear script can be quoted');
 
 if (fails) throw new Error(`${fails} check(s) failed`);
 export {};

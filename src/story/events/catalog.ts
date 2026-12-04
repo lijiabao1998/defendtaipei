@@ -5,12 +5,21 @@ import { ACT3 } from './act3';
 import { ACT4 } from './act4';
 import type { StoryEvent } from './types';
 
-/** Four-act outline. Acts 2 and 3 are the occupation timeline the game plays; act 1 and act 4 are manual (debug). */
+/** Four-act outline. v24.47: all four are played by the game — act 1 during the prologue, acts 2 and 3 by time, act 4
+ *  by time and by progress, and its endings by the ending itself. `line` is the subtitle of the act's title card. */
 export const STORY_ACTS = [
-  { act: 1, title: tr('前兆', 'Warning Signs') },
-  { act: 2, title: tr('警報', 'Alarm') },
-  { act: 3, title: tr('圍城', 'Under Siege') },
-  { act: 4, title: tr('結局', 'Endings') },
+  { act: 1, title: tr('前兆', 'Warning Signs'), line: tr('一個普通的早晨。', 'An ordinary morning.') },
+  { act: 2, title: tr('警報', 'Alarm'), line: tr('戒嚴的第一天。', 'The first day of martial law.') },
+  {
+    act: 3,
+    title: tr('圍城', 'Under Siege'),
+    line: tr('沒有電，沒有水，城被圍住了。', 'No power, no water. The city is surrounded.'),
+  },
+  {
+    act: 4,
+    title: tr('反攻', 'Counteroffensive'),
+    line: tr('留下來的人，把萬華拿回來。', 'The ones who stayed take Wanhua back.'),
+  },
 ] as const;
 
 export const STORY_EVENTS: readonly StoryEvent[] = [...ACT1, ...ACT2, ...ACT3, ...ACT4];
@@ -24,3 +33,15 @@ export const STORY_TIMELINE: readonly (StoryEvent & { at: number; who: string })
   if (!ev || ev.at === undefined || ev.who === undefined) throw new Error(`story: timeline event ${id} is missing`);
   return ev as StoryEvent & { at: number; who: string };
 });
+
+/** v24.47 act 1, in the order the prologue plays it */
+export const STORY_PROLOGUE: readonly (StoryEvent & { sec: number })[] = ACT1.filter(
+  (e): e is StoryEvent & { sec: number } => e.sec !== undefined,
+)
+  .slice()
+  .sort((a, b) => a.sec - b.sec);
+
+/** v24.47 act 4 apart from its endings: the game checks these every frame after the timeline, in this order */
+export const STORY_LATE: readonly (StoryEvent & { who: string })[] = ACT4.filter(
+  (e): e is StoryEvent & { who: string } => !e.ending && e.who !== undefined,
+);
