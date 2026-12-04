@@ -54,6 +54,7 @@ import { buildHuaxi } from '../map/huaxi';
 import { AV_LOADOUT, avTick, avFire, avReload, avStatus } from '../systems/avgun';
 import { HeliPatrols, HELI_NAME, makeHeli, type HeliKind } from '../systems/heli';
 import { buildMarket } from '../map/market';
+import { buildPost, POSTS, POST_IDS, POST_TID, type PostBuilt, type PostId } from '../map/posts';
 import { RemnantSystem, type RemSave } from '../npc/remnant';
 import { JapanSupport, JP_LABEL, type JpKind } from '../systems/japan';
 import { buildWreckage, wreckStats } from '../map/wreckage';
@@ -1285,6 +1286,7 @@ function setupRecon(c: V2) {
         return (
           inMetro(P.z) || // (v24.38 down in a station nothing in the sky sees you)
           indoorAt(P.x, P.z) ||
+          postShade(P.x, P.z) || // (v24.46 near 101 once its radar is down)
           [
             [1.6, 0],
             [-1.6, 0],
@@ -1295,7 +1297,7 @@ function setupRecon(c: V2) {
       },
       muted: () => inMetro(player.pos.z), // (v24.38 it circles over the station's exit then)
       // v24.42 a teammate in the open under it is reported as the player would be
-      others: () => matesOut().map(o => ({ p: [o.p.x, o.p.z] as V2, hidden: o.hidden })),
+      others: () => matesOut().map(o => ({ p: [o.p.x, o.p.z] as V2, hidden: o.hidden || postShade(o.p.x, o.p.z) })),
       spotTime: () => (isNight() ? 1.5 : 2.5),
       spotCd: () => (isNight() ? 40 : 70),
       spotted: (p, you = true) => {
@@ -2843,6 +2845,13 @@ let facade: ReturnType<typeof buildFacade> | null = null;
 let decay: ReturnType<typeof buildDecay> | null = null;
 let alley: ReturnType<typeof buildAlley> | null = null;
 let checkpoints: V2[] = [];
+/** v24.46 the four landmarks the occupation holds (map/posts.ts), built with the world */
+const posts: PostBuilt[] = [];
+/** the tile a post's guards belong to: the one its landmark's centre is on */
+function postKey(P: PostBuilt) {
+  const T = district.ix!.T;
+  return `${Math.floor(P.O[0] / T)}_${Math.floor(P.O[1] / T)}`;
+}
 // ---------- street lamps ----------
 const lamps: [number, number, number][] = [];
 const lampPool: THREE.PointLight[] = [];
@@ -2978,6 +2987,8 @@ type Sol = {
   mHit?: number;
   /** v22.11 squad tactics */
   day?: boolean;
+  /** v24.46 a guard of one of the landmark posts (map/posts.ts) */
+  lmk?: PostId;
   role?: SQ.Role;
   slot?: number;
   sqN?: number;
@@ -3271,7 +3282,7 @@ function onTileLoad(t: TileInfo) {
   const farFromSpawn = (q: { p: V2[] }) =>
     !spawnC || q.p.slice(0, 6).every(v => Math.hypot(v[0] - spawnC![0], v[1] - spawnC![1]) > 40);
   // patrols (bounded globally)
-  const live = sols.filter(q => q.tile && q.state !== 'dead').length;
+  const live = sols.filter(q => q.tile && !q.lmk && q.state !== 'dead').length;
   const nP =
     big.length && live < DBUDGET.solCap ? Math.min(DBUDGET.patrol, (r() < 0.6 ? 1 : 0) + (r() < 0.3 ? 1 : 0)) : 0;
   for (let j = 0; j < nP; j++) {
@@ -3288,6 +3299,16 @@ function onTileLoad(t: TileInfo) {
       rec.sols.push(ds);
     }
   }
+  // v24.46 a landmark post's guards, on its centre's tile (no number is drawn for them)
+  if (!MP)
+    for (const P of posts)
+      if (postKey(P) === t.key)
+        P.guards.forEach((g, k) => {
+          if (dead[POST_TID + k]) return;
+          const s = dSoldier(t.key, POST_TID + k, [g, g], -1, g);
+          s.lmk = P.id;
+          rec.sols.push(s);
+        });
   reclaimDressTile(t); // v24.18
 }
 function onTileUnload(key: string) {
@@ -9856,6 +9877,205 @@ function reclaimDawn() {
     '#ffd27a',
   );
 }
+// ---------- v24.46 佔領軍的據點: four landmarks held by the occupation, and what taking each back is worth ----------
+/** all of a post's guards are down (kept with its tile, as an outpost's are) */
+function postDown(P: PostBuilt) {
+  const dead = district.saved[postKey(P)]?.dead || {};
+  return P.guards.every((_, k) => dead[POST_TID + k]);
+}
+const postTaken = (P: PostBuilt) => !!UT.ev['pst_' + P.id];
+/** v24.46 within 1.2 km of 101 once its radar is down, a drone overhead does not pick you out */
+const postShade = (x: number, z: number) =>
+  posts.some(P => P.kind === 'radar' && postTaken(P) && Math.hypot(x - P.O[0], z - P.O[1]) < 1200);
+const POST_SEEN: Record<string, [string, string]> = {
+  camp: [
+    '大巨蛋的入口拉起了鐵絲網。球場上搭著帳篷，一排一排的人坐在草地上，探照燈對著他們。',
+    'Wire across the Dome’s gates. On the field inside: tents, and rows of people sitting on the grass under floodlights.',
+  ],
+  command: [
+    '國父紀念館前停著裝甲車，廣場上立起了天線。這裡是佔領軍的指揮所。',
+    'Armour parked in front of the Sun Yat-sen Hall, an aerial mast on the plaza. This is their command post.',
+  ],
+  depot: [
+    '松山文創的中庭堆滿了一箱一箱的物資，有人看守。',
+    'The courtyard at Songshan is stacked with crates, and guarded.',
+  ],
+  radar: [
+    '101 旁邊商場的屋頂上，一具雷達在轉。這一帶的天空都在他們眼裡。',
+    'On the roof of the mall beside 101 a radar turns. Nothing under the sky around here goes unseen.',
+  ],
+};
+const postLabel = (P: PostBuilt) => tr(POSTS[P.id].short[0], POSTS[P.id].short[1]);
+function postMark(P: PostBuilt) {
+  if (postTaken(P)) return;
+  gmap?.intel('pst_' + P.id, P.O[0], P.O[1], 'out', postLabel(P));
+}
+let postT = 0;
+const postShown = new Map<PostId, boolean>();
+function postsTick(dt: number) {
+  if (MP || !posts.length) return;
+  for (const P of posts)
+    if (postShown.get(P.id) !== postTaken(P)) {
+      postShown.set(P.id, postTaken(P));
+      P.setTaken(postTaken(P));
+    }
+  if ((postT -= dt) > 0) return;
+  postT = 1;
+  // day 2, 08:00: the radio says where they are
+  if (!UT.ev.pst_news && gameMin >= 1440 + 8 * 60) {
+    UT.ev.pst_news = 1;
+    phone(
+      tr('📻 自由之聲（加密頻道）', '📻 Voice of Freedom (encrypted channel)'),
+      tr(
+        '佔領軍把四個地標改成了據點：大巨蛋關著我們的人，國父紀念館是他們的指揮所，松山文創堆滿了補給，101 的商場頂上架了雷達。都標在你的地圖上了——拿得回來，就拿回來。',
+        'The occupation has turned four landmarks into posts: the Dome holds our people, the Sun Yat-sen Hall is their command post, Songshan is stacked with their supplies, and there is a radar on the mall by 101. They are on your map. Take them back if you can.',
+      ),
+    );
+    posts.forEach(postMark);
+  }
+  const here = streetPos();
+  for (const P of posts) {
+    if (postTaken(P)) continue;
+    if (postDown(P)) {
+      UT.ev['pst_' + P.id] = 1;
+      postWon(P);
+      continue;
+    }
+    // the first time you come near one
+    if (!UT.ev['pst_see_' + P.id] && Math.hypot(here[0] - P.O[0], here[1] - P.O[1]) < 170) {
+      UT.ev['pst_see_' + P.id] = 1;
+      const L = POST_SEEN[P.kind];
+      log(tr(L[0], L[1]), '#ffb27a');
+      postMark(P);
+    }
+  }
+}
+function postWon(P: PostBuilt) {
+  const D = POSTS[P.id];
+  const near = Math.hypot(streetPos()[0] - P.O[0], streetPos()[1] - P.O[1]) < 250;
+  const L: Record<string, [string, string]> = {
+    camp: [
+      '鐵絲網被剪開。坐在草地上的人一個一個站起來，有人哭了，有人只是一直握著你的手。',
+      'The wire is cut. The people on the grass get up one by one. Some cry; some just keep holding your hand.',
+    ],
+    command: [
+      '天線倒下來了。指揮台上的地圖還攤著，上面畫滿了他們的據點。',
+      'The mast is down. The maps are still spread on the tables, every outpost of theirs drawn on them.',
+    ],
+    depot: [
+      '一箱一箱的補給，現在是我們的了。街坊推著推車來幫忙搬。',
+      'Crate after crate of supplies, ours now. Neighbours come with trolleys to help carry them.',
+    ],
+    radar: [
+      '雷達停下來了。從這裡往外，天上的無人機又是瞎的了。',
+      'The radar has stopped. From here outwards the drones in the sky are blind again.',
+    ],
+  };
+  reclaimTitle(
+    getLanguage() === 'en' ? `★ ${D.name[1].replace(/^the /, 'The ')} has fallen` : `★ ${D.name[0]} 拿回來了`,
+    tr(L[P.kind][0], L[P.kind][1]),
+  );
+  AU.firecrackers();
+  AU.temple(30);
+  // the marker on the map: taken back
+  const n = gmap?.notes.find(q => q.id === 'pst_' + P.id);
+  const done = tr(D.short[0].replace(/(關押所|指揮所|補給倉庫|觀測站)$/, '') + '（已奪回）', 'Taken back');
+  if (n && gmap) {
+    n.k = 'safe';
+    n.t = done;
+    gmap.dirty = true;
+    gmap.save();
+  } else gmap?.intel('pst_' + P.id, P.O[0], P.O[1], 'safe', done);
+  surv.karma += 2;
+  surv.group.forEach(g => !g.dead && (g.mood = Math.min(100, g.mood + 10)));
+  const radioWho = tr('📻 自由之聲（加密頻道）', '📻 Voice of Freedom (encrypted channel)');
+  if (P.kind === 'camp') {
+    // two of them make for your shelter; one stays with you, if there is room (on the spot)
+    const come = SV.domeSurvivors().filter(g => !surv.group.some(o => o.id === g.id));
+    surv.group.push(...come);
+    let joined: MatePick | null = null;
+    if (near && mates.length < mateMax(MOBILE)) {
+      const me: MatePick = { r: ROLE.id, g: player.gender === 'f' ? 'f' : 'm' };
+      const pick = (
+        [
+          { r: 'nurse', g: 'f' },
+          { r: 'nurse', g: 'm' },
+          { r: 'student', g: 'f' },
+          { r: 'courier', g: 'm' },
+          { r: 'office', g: 'f' },
+        ] as MatePick[]
+      ).find(q => !(q.r === me.r && q.g === me.g) && !mates.some(m => m.pick.r === q.r && m.pick.g === q.g));
+      if (pick) {
+        const P0: V2 = [player.pos.x, player.pos.z];
+        const m = makeMate(pick, mates.length);
+        const q = mateSpot(P0, mates.length, [P0, ...mates.map(o => [o.pos.x, o.pos.z] as V2)]);
+        m.pos.set(q[0], 0, q[1]);
+        m.yaw = Math.atan2(P0[0] - q[0], P0[1] - q[1]);
+        mates.push(m);
+        plaOthers.push(m.mark);
+        matesSettle();
+        matesStart(true);
+        joined = pick;
+      }
+    }
+    const names = come.map(g => SV.survivorName(g)).join(tr('和', ' and '));
+    log(
+      getLanguage() === 'en'
+        ? `🏠 ${names || 'Two of them'} will make their way to your shelter.` +
+            (joined ? ` ${mateName(joined)} (${roleById(joined.r).name}) stays with you: “I can still fight.”` : '')
+        : `🏠 ${names || '兩個人'}要去你的避難所落腳。` +
+            (joined ? `${mateName(joined)}（${roleById(joined.r).name}）留下來跟著你：「我還能打。」` : ''),
+      '#ffd27a',
+    );
+    phone(
+      radioWho,
+      tr(
+        '大巨蛋的人出來了。謝謝你——他們會把消息傳出去。',
+        'The people in the Dome are out. Thank you. They will spread the word.',
+      ),
+    );
+  } else if (P.kind === 'command') {
+    // their maps: every outpost still held within 2 km goes on yours
+    let n = 0;
+    const T = district.ix!.T;
+    for (let i = 0; i < SECTORS.length; i++) {
+      if (!outerSector(i) || liberated.has(i)) continue;
+      const k = garrisonKey(i);
+      if (!k) continue;
+      const [tx, tz] = k.split('_').map(Number);
+      const x = (tx + 0.5) * T,
+        z = (tz + 0.5) * T;
+      if (Math.hypot(x - P.O[0], z - P.O[1]) > 2000) continue;
+      gmap?.revealRect(x - 80, z - 80, x + 80, z + 80);
+      gmap?.intel('pst_op_' + i, x, z, 'out', getLanguage() === 'en' ? SECTOR_LABEL(i) : SECTOR_LABEL(i) + '據點');
+      n++;
+    }
+    log(
+      getLanguage() === 'en'
+        ? `🗺 Their maps show ${n} outposts nearby. They are on your map now.`
+        : `🗺 他們的地圖上畫著附近 ${n} 個據點，都抄到你的地圖上了。`,
+      '#ffd27a',
+    );
+  } else if (P.kind === 'depot') {
+    surv.stash.rice = (surv.stash.rice || 0) + 8;
+    surv.stash.water = (surv.stash.water || 0) + 8;
+    log(
+      tr(
+        '🍚 街坊把倉庫裡的米和水推回避難所：米×8、水×8。箱子裡的東西還在，自己去拿。',
+        '🍚 Neighbours wheel rice and water from the depot to the shelter: rice ×8, water ×8. The crates are still there for you.',
+      ),
+      '#ffd27a',
+    );
+  } else {
+    log(
+      tr(
+        '📡 101 一帶 1.2 公里內，偵察無人機不會再發現你。',
+        '📡 Within 1.2 km of 101, recon drones will no longer pick you out.',
+      ),
+      '#ffd27a',
+    );
+  }
+}
 // ---------- save (localStorage I/O lives in systems/save.ts; keys and JSON stay defendtaipei-save-v1 + dt.tiles) ----------
 // ---------- story: utilities timeline (有電有水 → 斷電 → 斷水) ----------
 const UT = { power: true, water: true, ev: {} as Record<string, 1> };
@@ -10787,6 +11007,7 @@ function update(dt: number) {
   if (started && !PRO.on) taipeiSounds(dt);
   if (started && !PRO.on && !MP) rescueTick();
   if (started && !PRO.on) reclaimTick();
+  if (started && !PRO.on) postsTick(dt);
   if (grenades.length) grenadeTick(dt);
   avArmorShield();
   if (started && !PRO.on && !MP) warTick(dt);
@@ -10857,6 +11078,7 @@ function update(dt: number) {
   // v24.44 台北101: lit while there is power; its aviation lights run on their own power, so they get the darkness itself
   district.t101?.tick(1 - dayF, !!PW, performance.now() / 1000, Math.floor(gameMin / 1440) + 1);
   for (const f of district.landTicks) f(1 - dayF, !!PW, performance.now() / 1000);
+  for (const P of posts) P.tick(1 - dayF, performance.now() / 1000);
   decay?.update(dt, (1 - dayF) * PW, player.pos.x, player.pos.z);
   huaxi?.update((1 - dayF) * PW);
   market?.update((1 - dayF) * PW);
@@ -11754,6 +11976,19 @@ async function boot() {
     ct.label = c.label;
     (ct.mesh as THREE.Object3D).visible = false;
   }
+  // v24.46 four of them are held by the occupation (map/posts.ts): props, cover and crates (no rnd(): keepRnd)
+  for (const l of district.ix?.landmarks || []) {
+    if (!(l.kind in POSTS)) continue;
+    const P = buildPost(scene, l.kind as PostId, [l.x, l.z], (a, b, h) =>
+      addSeg(h == null ? { a, b } : { a, b, h }, h != null && h >= 0.5 && h <= 1),
+    );
+    posts.push(P);
+    for (const c of P.conts) {
+      const ct = makeCont(c.id, c.p, 'crate', undefined, { ...c.items }, true);
+      ct.label = c.label;
+      (ct.mesh as THREE.Object3D).visible = false;
+    }
+  }
   // v24.44 台北101 is seen beyond the fog from a drone or through a scope (map/t101.ts)
   if (district.t101) {
     district.t101.setLights({ sun, hemi });
@@ -12291,6 +12526,8 @@ async function boot() {
       conts.forEach(updateVis);
     } else {
       clearSave();
+      // (v24.46 what the tiles remembered of the last game goes with it: its dead guards and emptied crates)
+      district.saved = {};
       gmap?.reset();
       roadT.reset();
       player.inv = { ...ROLE.inv };
@@ -13560,7 +13797,7 @@ async function boot() {
       const rec = dTile.get(key);
       if (!rec) return null;
       return rec.sols
-        .filter(q => q.post)
+        .filter(q => q.post && !q.lmk)
         .map(q => ({
           p: q.post as V2,
           sector: q.sector,
@@ -13604,6 +13841,39 @@ async function boot() {
       checkSectors(false);
       return liberated.has(i);
     },
+    // v24.46 the occupation's four posts: where, how many guards stand, taken or not, their crates
+    lmkPosts: () =>
+      posts.map(P => ({
+        id: P.id,
+        kind: P.kind,
+        O: P.O,
+        key: postKey(P),
+        guards: P.guards,
+        taken: postTaken(P),
+        stats: P.stats,
+        spawned: sols.filter(s => s.lmk === P.id).length,
+        alive: sols.filter(s => s.lmk === P.id && s.state !== 'dead').length,
+        conts: conts
+          .filter(c => c.id.startsWith(`pst_${P.id}_`))
+          .map(c => ({ id: c.id, label: c.label, p: c.p, items: { ...c.items } })),
+      })),
+    /** every guard of a post is shot (those standing through the usual hit, the rest as an outpost's garrisonWipe) */
+    postWipe: (id: string) => {
+      const P = posts.find(q => q.id === id);
+      if (!P) return false;
+      for (const s of sols.filter(q => q.lmk === id && q.state !== 'dead')) damageSol(s, 1000, false);
+      const k = postKey(P);
+      const dead: Record<number, number> = { ...(district.saved[k]?.dead || {}) };
+      P.guards.forEach((_, n) => (dead[POST_TID + n] = 1));
+      district.save(k, 'dead', dead);
+      postT = 0;
+      return true;
+    },
+    postShade: (x: number, z: number) => postShade(x, z),
+    survGroup: () => surv.group.map(g => ({ id: g.id, name: g.name, here: g.here })),
+    stash: () => ({ ...surv.stash }),
+    mateCount: () => mates.length,
+    mapNotes: () => (gmap?.notes || []).map(n => ({ id: n.id, k: n.k, t: n.t, x: n.x, z: n.z })),
     // v24.17 紅樓、剝皮寮
     landmarks: () => ({
       ghosts: blds.filter(b => (b as any).ghost).map(b => [b.id, b.c]),
