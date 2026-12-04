@@ -4093,6 +4093,9 @@ type InfState = {
   caught: number;
   elder: number;
   done: number;
+  /** v24.47 the area the resistance raided on the false contact's word (taken back with some of its soldiers still
+   *  alive, so a reload could not tell it from the soldiers alone) */
+  lib?: number;
 };
 let INF: InfState = {
   fake: false,
@@ -4259,6 +4262,8 @@ function talkInformant() {
           s.cone.visible = false;
         }
       liberated.add(sec);
+      // v24.47 kept in the save: a reload counts the areas again from the fallen soldiers, and this one would revert
+      INF.lib = sec;
       dlg(
         tr('抓到假聯絡人', 'False contact captured'),
         getLanguage() === 'en'
@@ -12699,6 +12704,8 @@ async function boot() {
         );
       if (Array.isArray(sv.radio)) radioLog = sv.radio.slice(-200);
       (sv.bar || []).forEach((i: number) => doors[i] && setBarricade(doors[i]));
+      // v24.47 the area the resistance raided stays taken back (its soldiers do not all lie in the save's dead list)
+      if (typeof INF.lib === 'number' && INF.lib >= 0 && INF.lib < NSEC) liberated.add(INF.lib);
       checkSectors(true);
       conts.forEach(updateVis);
     } else {
@@ -13043,7 +13050,17 @@ async function boot() {
     );
     (sb.querySelector('#startgo') as HTMLElement).onclick = () => {
       if (selectionStep < 2) setSelectionStep(selectionStep + 1);
-      else void go(false, selG, selR, skipI, MATES_ON && !MP ? mateSel.slice() : []);
+      else if (sv && !MP) {
+        // v24.47 this page built its world from the save it found: that game's fallen soldiers stayed down (and the
+        // areas they held counted as taken back), the starter box at home was left out, the contact was not rolled
+        // again. A new game starts on a fresh page instead, with the choices made here.
+        if (entering) return;
+        entering = true;
+        const pick = { g: selG, r: selR, skip: skipI, picks: MATES_ON ? mateSel.slice() : [], dl: DAYH };
+        sessionStorage.setItem('dt.newgame', JSON.stringify(pick));
+        clearSave();
+        location.reload();
+      } else void go(false, selG, selR, skipI, MATES_ON && !MP ? mateSel.slice() : []);
     };
     document.body.appendChild(sb);
     markSel();
@@ -13211,6 +13228,22 @@ async function boot() {
   if (sv && sessionStorage.getItem('dt.autoload')) {
     sessionStorage.removeItem('dt.autoload');
     setTimeout(() => go(true), 0);
+  }
+  // v24.47 a new game chosen on a page that had loaded a save starts here, on a fresh page (see #startgo)
+  {
+    const ng = sessionStorage.getItem('dt.newgame');
+    sessionStorage.removeItem('dt.newgame');
+    let o: { g?: string; r?: string; skip?: boolean; picks?: MatePick[]; dl?: number } | null = null;
+    try {
+      o = ng ? JSON.parse(ng) : null;
+    } catch {
+      // a broken note: the title menu as usual
+    }
+    if (o && !sv) {
+      if (o.dl) DAYH = o.dl;
+      const { g = 'm', r = 'courier', skip = false, picks = [] } = o;
+      setTimeout(() => void go(false, g, r, !!skip, Array.isArray(picks) ? picks : []), 0);
+    }
   }
   (window as any).__game = {
     ...(STORY_DEBUG
@@ -13483,6 +13516,8 @@ async function boot() {
     evacOpen,
     doEvac,
     INF: () => INF,
+    /** v24.47 catch the contact where they hide (as walking up and pressing E does) */
+    talkInformant: () => talkInformant(),
     RV: () => RV,
     infPos: () => infPos,
     elderPos: () => elderPos,
