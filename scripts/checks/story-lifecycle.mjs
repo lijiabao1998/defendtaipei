@@ -63,8 +63,14 @@ try {
   await page.locator('#skipintro').check(UI);
   await page.locator('#startgo').click(UI);
   assert.equal(await page.evaluate(() => localStorage.getItem('defendtaipei-save-v1')), previousSave);
-  await page.locator('#startgo').click(UI);
-  await page.waitForFunction(() => window.__game.started(), null, { timeout: 120000 });
+  // v24.47 a new game chosen on a page that loaded a save starts on a fresh page (that page's world was built from the
+  // save), so departing reloads
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'commit', timeout: 600000 }),
+    page.locator('#startgo').click(UI),
+  ]);
+  await ready();
+  await page.waitForFunction(() => window.__game.started(), null, { timeout: 600000 });
   assert.equal(await page.locator('#speed').count(), 1);
   assert.deepEqual(await page.evaluate(() => window.__game.storyEvent('act1_siren_test')), {
     fired: true,

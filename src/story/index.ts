@@ -2,15 +2,15 @@
 // Importing this module does not start the story and does not emit.
 import { emit } from '../core/bus';
 import { AM765, AM765_STATION, type RadioScript } from './broadcasts/am765';
-import { STORY_ACTS, STORY_EVENTS, STORY_TIMELINE } from './events/catalog';
+import { STORY_ACTS, STORY_EVENTS, STORY_LATE, STORY_PROLOGUE, STORY_TIMELINE } from './events/catalog';
 import type { StoryEmit, StoryEvent } from './events/types';
 
-export type { StoryEmit, StoryEvent } from './events/types';
+export type { StoryEmit, StoryEvent, StoryProgress } from './events/types';
 export type { RadioScript } from './broadcasts/am765';
 export { AM765_STATION } from './broadcasts/am765';
-export { ALL_CLEAR_ID } from './events/act4';
+export { ALL_CLEAR_ID, EVAC_HELI_ID, EVAC_BOAT_ID, ENDINGS } from './events/act4';
 export { POWER_OFF, WATER_OFF, EV0, EV1 } from './events/timeline';
-export { STORY_ACTS, STORY_TIMELINE };
+export { STORY_ACTS, STORY_TIMELINE, STORY_PROLOGUE, STORY_LATE };
 
 const scripts = new Map<string, RadioScript>(AM765.map(s => [s.id, s]));
 
@@ -30,6 +30,15 @@ function assertCatalog() {
   for (const ev of STORY_TIMELINE) {
     if (!Number.isFinite(ev.at) || ev.at < 0) throw new Error(`story: timeline event ${ev.id} has no time`);
     if (!ev.who) throw new Error(`story: timeline event ${ev.id} has no sender`);
+  }
+  // v24.47 act 1 plays in the prologue (by seconds); act 4 by time or by progress, never both
+  for (const ev of STORY_EVENTS) {
+    if (ev.act === 1 && !STORY_PROLOGUE.some(e => e.id === ev.id))
+      throw new Error(`story: act-1 event ${ev.id} has no time in the prologue`);
+    if (ev.act !== 4 || ev.ending) continue;
+    if (!STORY_LATE.some(e => e.id === ev.id)) throw new Error(`story: act-4 event ${ev.id} has no sender`);
+    if ((ev.at === undefined) === (ev.when === undefined))
+      throw new Error(`story: act-4 event ${ev.id} needs a time or a condition, not both`);
   }
 }
 
@@ -79,6 +88,11 @@ function dispatch(step: StoryEmit) {
   const script = scripts.get(step.id);
   if (!script) return;
   emit('broadcast', { id: script.id, station: AM765_STATION, voice: script.voice, text: script.text });
+}
+
+/** v24.47 the text of an AM765 script (an ending screen quotes the all-clear) */
+export function broadcastText(id: string): string {
+  return scripts.get(id)?.text ?? '';
 }
 
 /** v24.42.1 apply one event's effects through the bus. The game's timeline uses this; it keeps its own record of

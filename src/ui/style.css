@@ -1883,6 +1883,45 @@ body.mobile.portrait #phone.exp {
   width: min(78vw, 300px) !important;
   z-index: 30;
 }
+/* v24.47 the endings list (title menu) and the lines the ending screens add */
+.endl {
+  display: grid;
+  gap: 8px;
+}
+.endi {
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.endi b {
+  color: #9aa;
+  font-size: 15px;
+}
+.endi.got {
+  border-color: #a88a4a;
+}
+.endi.got b {
+  color: #ffd76a;
+}
+.endi p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #bbb;
+}
+#evacend .aclear {
+  max-width: 560px;
+  margin: 0 16px 12px;
+  color: #cfe6ff;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#evacend .endn {
+  color: #ffd76a;
+  font-size: 14px;
+  margin: 0 0 12px;
+}
 .rlog {
   max-height: 60vh;
   overflow-y: auto;
